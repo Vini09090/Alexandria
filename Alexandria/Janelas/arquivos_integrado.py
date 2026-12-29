@@ -1,8 +1,20 @@
 import os
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
-from Dados.Brain import Livros
+from Dados.Configurações import Livros
 from pathlib import Path
+import json
+from Janelas.tema import (
+    COR_FUNDO_PRINCIPAL,
+    COR_FUNDO_SECUNDARIO,
+    COR_CARTOES,
+    COR_DESTAQUE,
+    COR_HOVER,
+    COR_TEXTO_PRINCIPAL,
+    COR_TEXTO_SECUNDARIO,
+    COR_BORDAS
+)
+
 
 class Janela_arquivos(ctk.CTkToplevel):
     """
@@ -17,7 +29,7 @@ class Janela_arquivos(ctk.CTkToplevel):
         self,
         master=None,
         ao_adicionar=None,
-        pasta_biblioteca = Path.home() / "Biblioteca"
+        pasta_biblioteca=Path.home() / "Biblioteca"
     ):
         super().__init__(master)
 
@@ -31,7 +43,7 @@ class Janela_arquivos(ctk.CTkToplevel):
         self.title("Selecionar arquivo")
         self.geometry("540x480")
         self.resizable(False, False)
-        self.configure(fg_color="#0b0b0b")
+        self.configure(fg_color=COR_FUNDO_PRINCIPAL)
 
         if master is not None:
             self.transient(master)
@@ -46,22 +58,22 @@ class Janela_arquivos(ctk.CTkToplevel):
             self,
             text="＋  Adicionar arquivo",
             font=("Arial", 26, "bold"),
-            text_color="white"
+            text_color=COR_TEXTO_PRINCIPAL
         ).pack(pady=(28, 5))
 
         ctk.CTkLabel(
             self,
             text="Adicione um arquivo à sua Biblioteca Neural",
             font=("Arial", 13),
-            text_color="#898989"
+            text_color=COR_TEXTO_SECUNDARIO
         ).pack(pady=(0, 22))
 
         self.area = ctk.CTkFrame(
             self,
-            fg_color="#111111",
+            fg_color=COR_FUNDO_SECUNDARIO,
             corner_radius=12,
             border_width=1,
-            border_color="#242424"
+            border_color=COR_BORDAS
         )
         self.area.pack(fill="x", padx=35)
 
@@ -69,7 +81,7 @@ class Janela_arquivos(ctk.CTkToplevel):
             self.area,
             text="📄",
             font=("Arial", 35),
-            text_color="#E8F716"
+            text_color=COR_DESTAQUE
         )
         self.icone.pack(pady=(18, 5))
 
@@ -77,7 +89,7 @@ class Janela_arquivos(ctk.CTkToplevel):
             self.area,
             text="Nenhum arquivo selecionado",
             font=("Arial", 14, "bold"),
-            text_color="#898989"
+            text_color=COR_TEXTO_SECUNDARIO
         )
         self.nome_label.pack(pady=(0, 5))
 
@@ -85,7 +97,7 @@ class Janela_arquivos(ctk.CTkToplevel):
             self.area,
             text="Selecione um PDF, TXT ou EPUB",
             font=("Arial", 11),
-            text_color="#666666",
+            text_color=COR_TEXTO_SECUNDARIO,
             wraplength=420
         )
         self.caminho_label.pack(pady=(0, 20))
@@ -96,9 +108,9 @@ class Janela_arquivos(ctk.CTkToplevel):
             width=250,
             height=40,
             corner_radius=8,
-            fg_color="#202020",
-            hover_color="#303030",
-            text_color="white",
+            fg_color=COR_CARTOES,
+            hover_color=COR_BORDAS,
+            text_color=COR_TEXTO_PRINCIPAL,
             font=("Arial", 13, "bold"),
             command=self.selecionar_arquivo
         )
@@ -110,9 +122,9 @@ class Janela_arquivos(ctk.CTkToplevel):
             width=250,
             height=42,
             corner_radius=8,
-            fg_color="#E8F716",
-            hover_color="#BDCA04",
-            text_color="#0D0D0D",
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
             font=("Arial", 13, "bold"),
             command=self.confirmar_adicao,
             state="disabled"
@@ -123,7 +135,7 @@ class Janela_arquivos(ctk.CTkToplevel):
             self,
             text="",
             font=("Arial", 11),
-            text_color="#898989"
+            text_color=COR_TEXTO_SECUNDARIO
         )
         self.status_label.pack(pady=(12, 0))
 
@@ -150,15 +162,15 @@ class Janela_arquivos(ctk.CTkToplevel):
         self.icone.configure(text="📚")
         self.nome_label.configure(
             text=nome,
-            text_color="white"
+            text_color=COR_TEXTO_PRINCIPAL
         )
         self.caminho_label.configure(
             text=self.arquivo_selecionado,
-            text_color="#999999"
+            text_color=COR_TEXTO_SECUNDARIO
         )
         self.status_label.configure(
             text="Arquivo pronto para ser incorporado à rede neural",
-            text_color="#E8F716"
+            text_color=COR_DESTAQUE
         )
         self.botao_adicionar.configure(state="normal")
 
@@ -177,7 +189,7 @@ class Janela_arquivos(ctk.CTkToplevel):
         self.botao_selecionar.configure(state="disabled")
         self.status_label.configure(
             text="Movendo arquivo para a Biblioteca...",
-            text_color="#E8F716"
+            text_color=COR_DESTAQUE
         )
         self.update_idletasks()
 
@@ -231,7 +243,6 @@ class Janela_arquivos(ctk.CTkToplevel):
 
 if __name__ == "__main__":
     app = ctk.CTk()
-    #app.withdraw()
 
     janela = Janela_arquivos(master=app)
     janela.mainloop()
