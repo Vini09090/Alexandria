@@ -1,13 +1,49 @@
-import customtkinter as ctk
+import subprocess
 import threading
-import os
 from pathlib import Path
+import customtkinter as ctk
 from Dados.sistema_pesquisa import Pesquisa
 from Janelas.TelaExibição import Tela_exibição
-from Renderizador import GerenciadorImagem
-from Janela.tema import definir_tema, obter_tema
+from icons.Renderizador import GerenciadorImagem
+from Janelas.tema import (
+    definir_tema,
+    obter_tema,
+    COR_FUNDO_PRINCIPAL,
+    COR_FUNDO_SECUNDARIO,
+    COR_CARTOES,
+    COR_DESTAQUE,
+    COR_HOVER,
+    COR_TEXTO_PRINCIPAL,
+    COR_TEXTO_SECUNDARIO,
+    COR_BORDAS,
+    COR_SELECAO
+)
 
 
+# Diretório dos ícones do projeto.
+PASTA_ICONS = Path(__file__).resolve().parent.parent / "icons"
+
+# Extensões consideradas como livros/documentos da biblioteca.
+EXTENSOES_LIVROS = {
+    ".pdf",
+    ".epub",
+    ".txt",
+    ".doc",
+    ".docx",
+}
+
+# Ícones usados nas categorias encontradas em ~/Biblioteca.
+ICONES_CATEGORIAS = {
+    "Todos": "📚",
+    "Romance": "❤️",
+    "Matemática": "📐",
+    "Ciências": "🔬",
+    "Computação": "💻",
+    "Literatura": "📖",
+    "História": "🏛️",
+    "Filosofia": "🧠",
+    "Artes": "🎨",
+}
 ctk.set_default_color_theme("blue")
 
 
@@ -17,11 +53,13 @@ class TelaPesquisa(ctk.CTkToplevel):
 
         definir_tema(obter_tema())
 
-        self.geometry("1300x910")
-        self.minsize(800, 550)
+        self.geometry("1920x1080")
+        self.minsize(1000, 750)
         self.title("Alexandria - Pesquisar Livros")
+        self.configure(fg_color=COR_FUNDO_PRINCIPAL)
 
         self.pesquisa = Pesquisa()
+        self.pasta_biblioteca = Path.home() / "Biblioteca"
 
         self.sidebar_aberta = True
         self.sidebar_largura_aberta = 200
@@ -29,19 +67,12 @@ class TelaPesquisa(ctk.CTkToplevel):
         self.animando = False
         self.passo_animacao = 12
 
-        self.categoria_selecionada = "📚 Todos"
+        self.categoria_selecionada = "Todos"
+        self.pastas_categorias = {}
+        self.botoes_categorias = {}
+        self.termo_local = ""
 
-        self.categorias = [
-            ("📚", "Todos"),
-            ("❤️", "Romance"),
-            ("📐", "Matemática"),
-            ("🔬", "Ciências"),
-            ("💻", "Computação"),
-            ("📖", "Literatura"),
-            ("🏛️", "História"),
-            ("🧠", "Filosofia"),
-            ("🎨", "Artes"),
-        ]
+        self.categorias = self.descobrir_categorias()
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -50,7 +81,7 @@ class TelaPesquisa(ctk.CTkToplevel):
             self,
             width=self.sidebar_largura_aberta,
             corner_radius=0,
-            fg_color=("#F4F4F4", "#090909")
+            fg_color=COR_FUNDO_PRINCIPAL
         )
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
@@ -58,7 +89,7 @@ class TelaPesquisa(ctk.CTkToplevel):
         self.conteudo = ctk.CTkFrame(
             self,
             corner_radius=0,
-            fg_color=("#FFFFFF", "#111111")
+            fg_color=COR_FUNDO_PRINCIPAL
         )
         self.conteudo.grid(row=0, column=1, sticky="nsew")
         self.conteudo.grid_rowconfigure(1, weight=1)
@@ -67,6 +98,63 @@ class TelaPesquisa(ctk.CTkToplevel):
         self.criar_sidebar()
         self.criar_conteudo()
 
+    def descobrir_categorias(self):
+        categorias = [("📚", "Todos")]
+        self.pastas_categorias = {}
+
+        if not self.pasta_biblioteca.is_dir():
+            return categorias
+
+        try:
+            subpastas = sorted(
+                (item for item in self.pasta_biblioteca.iterdir() if item.is_dir()),
+                key=lambda item: item.name.casefold()
+            )
+        except OSError:
+            return categorias
+
+        for pasta in subpastas:
+            nome = pasta.name
+            icone = ICONES_CATEGORIAS.get(nome, "📁")
+            categorias.append((icone, nome))
+            self.pastas_categorias[nome] = pasta
+
+        return categorias
+
+    def obter_pasta_selecionada(self):
+        if self.categoria_selecionada == "Todos":
+            return self.pasta_biblioteca
+
+        return self.pastas_categorias.get(self.categoria_selecionada)
+
+    def listar_arquivos(self, pasta, termo=""):
+        if pasta is None or not pasta.is_dir():
+            return []
+
+        termo = termo.casefold().strip()
+        arquivos_encontrados = []
+
+        try:
+            for caminho in pasta.rglob("*"):
+                try:
+                    if not caminho.is_file():
+                        continue
+
+                    if caminho.suffix.casefold() not in EXTENSOES_LIVROS:
+                        continue
+
+                    if termo and termo not in caminho.stem.casefold():
+                        continue
+
+                    arquivos_encontrados.append(caminho)
+
+                except OSError:
+                    continue
+        except OSError:
+            return []
+
+        return sorted(arquivos_encontrados, key=lambda item: item.name.casefold())
+
     def criar_sidebar(self):
         self.botao_menu = ctk.CTkButton(
             self.sidebar,
@@ -74,8 +162,9 @@ class TelaPesquisa(ctk.CTkToplevel):
             width=42,
             height=40,
             fg_color="transparent",
-            hover_color=("#DDDDDD", "#292929"),
+            hover_color=COR_CARTOES,
             font=ctk.CTkFont(size=22),
+            text_color=COR_TEXTO_PRINCIPAL,
             command=self.alternar_sidebar
         )
         self.botao_menu.pack(anchor="w", padx=9, pady=(12, 10))
@@ -84,54 +173,83 @@ class TelaPesquisa(ctk.CTkToplevel):
             self.sidebar,
             text="CATEGORIAS",
             font=ctk.CTkFont(size=13, weight="bold"),
-            text_color=("#333333", "#E8F716")
+            text_color=COR_DESTAQUE
         )
         self.titulo_sidebar.pack(anchor="w", padx=15, pady=(0, 10))
-
-        self.botoes_categorias = {}
 
         for icone, nome in self.categorias:
             texto_completo = f"{icone}  {nome}"
 
-            btn = ctk.CTkButton(
+            botao = ctk.CTkButton(
                 self.sidebar,
                 text=texto_completo,
                 anchor="w",
                 height=40,
                 corner_radius=7,
                 fg_color=(
-                    ("#D9D9D9", "#303030")
-                    if texto_completo == self.categoria_selecionada
+                    COR_SELECAO
+                    if nome == self.categoria_selecionada
                     else "transparent"
                 ),
-                hover_color=("#E2E2E2", "#292929"),
-                text_color=("#222222", "#FFFFFF"),
+                hover_color=COR_HOVER,
+                text_color=COR_TEXTO_PRINCIPAL,
                 font=ctk.CTkFont(size=14),
-                command=lambda c=texto_completo: self.selecionar_categoria(c)
+                command=lambda categoria=nome: self.selecionar_categoria(categoria)
             )
 
-            btn.pack(fill="x", padx=6, pady=3)
-            btn.icone = icone
-            btn.nome = nome
-            self.botoes_categorias[texto_completo] = btn
+            botao.pack(fill="x", padx=6, pady=3)
+            botao.icone = icone
+            botao.nome = nome
+            self.botoes_categorias[nome] = botao
 
         self.botao_voltar = ctk.CTkButton(
             self.sidebar,
+            corner_radius=42,
             text="",
             anchor="w",
-            height=42,
-            fg_color=("#FFFFFF", "#FFFDFD"),
-            hover_color=("#DDDDDD", "#63C203"),
+            height=39,
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
             font=ctk.CTkFont(size=14),
-            command=self.destroy,
-            image=GerenciadorImagem.Criar_icone(
-                "/home/vinicius/Alexandria1.0/icons/voltar.png"
-            )
+            command=self.voltar,
+            image=self.carregar_icone("voltar.png")
+        )
+        
+        self.botao_voltar.pack(side="bottom", fill="x", padx=6, pady=15)
+
+    def carregar_icone(self, nome_arquivo):
+        caminho = PASTA_ICONS / nome_arquivo
+
+        try:
+            if caminho.is_file():
+                return GerenciadorImagem.Criar_icone(caminho)
+        except (OSError, ValueError, TypeError):
+            pass
+
+        return None
+
+    def voltar(self):
+        if self.master is not None:
+            self.master.deiconify()
+        self.destroy()
+
+    def selecionar_categoria(self, categoria):
+        self.categoria_selecionada = categoria
+
+        self.label_categoria_atual.configure(
+            text=f"Categoria Selecionada: {categoria}"
         )
 
-        self.botao_voltar.icone = "←"
-        self.botao_voltar.nome = "Voltar"
-        self.botao_voltar.pack(side="bottom", fill="x", padx=6, pady=15)
+        for nome, botao in self.botoes_categorias.items():
+            botao.configure(
+                fg_color=(
+                    COR_SELECAO
+                    if nome == categoria
+                    else "transparent"
+                )
+            )
+
+        self.atualizar_biblioteca(self.termo_local)
 
     def alternar_sidebar(self):
         if self.animando:
@@ -182,8 +300,8 @@ class TelaPesquisa(ctk.CTkToplevel):
     def modo_sidebar_compacto(self):
         self.titulo_sidebar.pack_forget()
 
-        for btn in self.botoes_categorias.values():
-            btn.configure(text=btn.icone, anchor="center")
+        for botao in self.botoes_categorias.values():
+            botao.configure(text=botao.icone, anchor="center")
 
         self.botao_voltar.configure(
             text=self.botao_voltar.icone,
@@ -192,16 +310,19 @@ class TelaPesquisa(ctk.CTkToplevel):
 
     def modo_sidebar_expandido(self):
         if not self.titulo_sidebar.winfo_ismapped():
-            self.titulo_sidebar.pack(
-                anchor="w",
-                padx=15,
-                pady=(0, 10),
-                before=list(self.botoes_categorias.values())[0]
-            )
+            primeiro_botao = next(iter(self.botoes_categorias.values()), None)
 
-        for btn in self.botoes_categorias.values():
-            btn.configure(
-                text=f"{btn.icone}  {btn.nome}",
+            if primeiro_botao is not None:
+                self.titulo_sidebar.pack(
+                    anchor="w",
+                    padx=15,
+                    pady=(0, 10),
+                    before=primeiro_botao
+                )
+
+        for botao in self.botoes_categorias.values():
+            botao.configure(
+                text=f"{botao.icone}  {botao.nome}",
                 anchor="w"
             )
 
@@ -215,7 +336,7 @@ class TelaPesquisa(ctk.CTkToplevel):
             self.conteudo,
             height=70,
             corner_radius=0,
-            fg_color=("#F5F5F5", "#161616")
+            fg_color=COR_FUNDO_PRINCIPAL
         )
         self.barra_topo.grid(row=0, column=0, sticky="ew")
         self.barra_topo.grid_propagate(False)
@@ -224,7 +345,7 @@ class TelaPesquisa(ctk.CTkToplevel):
             self.barra_topo,
             text="Pesquisar Livros",
             font=ctk.CTkFont(size=22, weight="bold"),
-            text_color=("#222222", "#E8F716")
+            text_color=COR_TEXTO_PRINCIPAL
         )
         self.titulo.pack(side="left", padx=25)
 
@@ -240,12 +361,13 @@ class TelaPesquisa(ctk.CTkToplevel):
             pady=40
         )
         self.area.grid_columnconfigure(0, weight=1)
+        self.area.grid_rowconfigure(3, weight=1)
 
         self.label_categoria_atual = ctk.CTkLabel(
             self.area,
             text=f"Categoria Selecionada: {self.categoria_selecionada}",
             font=ctk.CTkFont(size=15, weight="bold"),
-            text_color=("#555555", "#AAAAAA")
+            text_color=COR_TEXTO_SECUNDARIO
         )
         self.label_categoria_atual.grid(
             row=0,
@@ -259,11 +381,7 @@ class TelaPesquisa(ctk.CTkToplevel):
             self.area,
             fg_color="transparent"
         )
-        self.area_pesquisa.grid(
-            row=1,
-            column=0,
-            sticky="ew"
-        )
+        self.area_pesquisa.grid(row=1, column=0, sticky="ew")
         self.area_pesquisa.grid_columnconfigure(0, weight=1)
 
         self.entrada_pesquisa = ctk.CTkEntry(
@@ -271,7 +389,12 @@ class TelaPesquisa(ctk.CTkToplevel):
             height=50,
             corner_radius=15,
             placeholder_text="Digite o nome do livro...",
-            font=("Arial", 16)
+            placeholder_text_color=COR_TEXTO_SECUNDARIO,
+            font=("Arial", 16),
+            fg_color=COR_FUNDO_SECUNDARIO,
+            border_color=COR_BORDAS,
+            border_width=1,
+            text_color=COR_TEXTO_PRINCIPAL
         )
         self.entrada_pesquisa.grid(
             row=0,
@@ -285,22 +408,20 @@ class TelaPesquisa(ctk.CTkToplevel):
             text="",
             width=48,
             height=28,
-            corner_radius=15,
+            corner_radius=20,
             command=self.realizar_pesquisa,
-            fg_color=("#FFFFFF", "#FFFFFF"),
-            hover_color=("#DDDDDD", "#AEA722"),
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
             font=("Arial", 15, "bold"),
-            text_color=("#222222", "#FEFBFB"),
-            image=GerenciadorImagem.Criar_icone(
-                "/home/vinicius/Alexandria1.0/icons/Pesquisa.png"
-            )
+            text_color=COR_TEXTO_PRINCIPAL,
+            image=self.carregar_icone("search_icon.png")
         )
         self.botao_pesquisar.grid(row=0, column=1)
 
         self.label_status = ctk.CTkLabel(
             self.area,
             text="",
-            text_color=("#666666", "#AAAAAA"),
+            text_color=COR_TEXTO_SECUNDARIO,
             font=("Arial", 14)
         )
         self.label_status.grid(
@@ -313,26 +434,18 @@ class TelaPesquisa(ctk.CTkToplevel):
 
         self.entrada_pesquisa.bind(
             "<Return>",
-            lambda event: self.realizar_pesquisa()
+            lambda evento: self.realizar_pesquisa()
         )
 
         self.criar_biblioteca()
-
-    def encontrar_biblioteca(self):
-        biblioteca = (
-            Path(__file__).resolve().parent.parent.parent / "Biblioteca"
-        )
-
-        if biblioteca.is_dir():
-            return biblioteca
-
-        return None
 
     def criar_biblioteca(self):
         self.frame_biblioteca = ctk.CTkFrame(
             self.area,
             corner_radius=15,
-            fg_color=("#F0F0F0", "#181818")
+            fg_color=COR_CARTOES,
+            border_width=1,
+            border_color=COR_BORDAS
         )
         self.frame_biblioteca.grid(
             row=3,
@@ -341,151 +454,119 @@ class TelaPesquisa(ctk.CTkToplevel):
             sticky="nsew",
             pady=(10, 0)
         )
-
-        self.area.grid_rowconfigure(3, weight=1)
+        self.frame_biblioteca.grid_rowconfigure(1, weight=1)
+        self.frame_biblioteca.grid_columnconfigure(0, weight=1)
 
         cabecalho = ctk.CTkFrame(
             self.frame_biblioteca,
             fg_color="transparent"
         )
-        cabecalho.pack(
-            fill="x",
-            padx=20,
-            pady=(15, 5)
-        )
+        cabecalho.grid(row=0, column=0, sticky="ew", padx=20, pady=(15, 5))
+        cabecalho.grid_columnconfigure(0, weight=1)
 
         self.titulo_biblioteca = ctk.CTkLabel(
             cabecalho,
             text="📚 Minha Biblioteca",
             font=ctk.CTkFont(size=18, weight="bold"),
-            text_color=("#222222", "#FFFFFF")
+            text_color=COR_TEXTO_PRINCIPAL
         )
-        self.titulo_biblioteca.pack(side="left")
+        self.titulo_biblioteca.grid(row=0, column=0, sticky="w")
 
         self.quantidade_livros = ctk.CTkLabel(
             cabecalho,
             text="0 livros",
-            text_color=("#666666", "#AAAAAA"),
+            text_color=COR_TEXTO_SECUNDARIO,
             font=ctk.CTkFont(size=16)
         )
-        self.quantidade_livros.pack(side="right")
+        self.quantidade_livros.grid(row=0, column=1, sticky="e")
 
         self.lista_livros = ctk.CTkScrollableFrame(
             self.frame_biblioteca,
             fg_color="transparent"
         )
-        self.lista_livros.pack(
-            fill="both",
-            expand=True,
+        self.lista_livros.grid(
+            row=1,
+            column=0,
+            sticky="nsew",
             padx=10,
             pady=(5, 10)
         )
 
         self.atualizar_biblioteca()
 
-    def atualizar_biblioteca(self):
+    def atualizar_biblioteca(self, termo=""):
+        self.termo_local = termo.strip()
+
         for widget in self.lista_livros.winfo_children():
             widget.destroy()
 
-        pasta_biblioteca = os.path.expanduser("~/Biblioteca")
+        pasta_alvo = self.obter_pasta_selecionada()
 
-        if not os.path.isdir(pasta_biblioteca):
+        if pasta_alvo is None or not pasta_alvo.is_dir():
             self.quantidade_livros.configure(text="0 livros")
-
-            ctk.CTkLabel(
-                self.lista_livros,
-                text="A pasta biblioteca não foi encontrada.",
-                text_color=("#666666", "#888888"),
-                font=("Arial", 14)
-            ).pack(pady=30)
-
+            self.mostrar_mensagem_lista(
+                "A pasta da categoria selecionada não foi encontrada."
+            )
             return
 
-        arquivos = [
-            arquivo
-            for arquivo in os.listdir(pasta_biblioteca)
-            if os.path.isfile(os.path.join(pasta_biblioteca, arquivo))
-        ]
+        livros = self.listar_arquivos(pasta_alvo, self.termo_local)
 
-        extensoes = (
-            ".pdf",
-            ".epub",
-            ".txt",
-            ".doc",
-            ".docx"
-        )
-
-        livros = [
-            arquivo
-            for arquivo in arquivos
-            if arquivo.lower().endswith(extensoes)
-        ]
-
-        self.quantidade_livros.configure(
-            text=f"{len(livros)} livros"
-        )
+        self.quantidade_livros.configure(text=f"{len(livros)} livros")
 
         if not livros:
-            ctk.CTkLabel(
-                self.lista_livros,
-                text="Nenhum livro encontrado na biblioteca.",
-                text_color=("#666666", "#888888"),
-                font=("Arial", 14)
-            ).pack(pady=30)
+            if self.termo_local:
+                mensagem = "Nenhum arquivo corresponde à pesquisa nesta categoria."
+            elif self.categoria_selecionada == "Todos":
+                mensagem = "Nenhum livro encontrado na biblioteca."
+            else:
+                mensagem = "Nenhum livro encontrado nesta categoria."
 
+            self.mostrar_mensagem_lista(mensagem)
             return
 
-        for livro in sorted(livros, key=str.lower):
-            caminho = os.path.join(
-                pasta_biblioteca,
-                livro
-            )
+        for caminho in livros:
             self.criar_item_livro(caminho)
 
+    def mostrar_mensagem_lista(self, mensagem):
+        ctk.CTkLabel(
+            self.lista_livros,
+            text=mensagem,
+            text_color=COR_TEXTO_SECUNDARIO,
+            font=("Arial", 14)
+        ).pack(pady=30)
+
     def criar_item_livro(self, caminho):
+        caminho = Path(caminho)
+
         item = ctk.CTkButton(
             self.lista_livros,
-            text=(
-                f"📖  "
-                f"{os.path.splitext(os.path.basename(caminho))[0]}"
-            ),
+            text=f"📖  {caminho.stem}",
             anchor="w",
             height=45,
             corner_radius=8,
-            fg_color=("#E5E5E5", "#222222"),
-            hover_color=("#D5D5D5", "#303030"),
-            text_color=("#222222", "#DDDDDD"),
+            fg_color=COR_FUNDO_SECUNDARIO,
+            hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
             font=("Arial", 14),
-            command=lambda p=caminho: self.abrir_livro(p)
+            command=lambda arquivo=caminho: self.abrir_livro(arquivo)
         )
-
-        item.pack(
-            fill="x",
-            padx=5,
-            pady=3
-        )
+        item.pack(fill="x", padx=5, pady=3)
 
     def abrir_livro(self, caminho):
-        os.system(f'xdg-open "{caminho}"')
+        caminho = Path(caminho)
 
-    def selecionar_categoria(self, categoria):
-        self.categoria_selecionada = categoria
+        if not caminho.is_file():
+            self.label_status.configure(text="O arquivo não foi encontrado.")
+            return
 
-        self.label_categoria_atual.configure(
-            text=f"Categoria Selecionada: {self.categoria_selecionada}"
-        )
-
-        for cat, btn in self.botoes_categorias.items():
-            btn.configure(
-                fg_color=(
-                    ("#D9D9D9", "#303030")
-                    if cat == categoria
-                    else "transparent"
-                )
-            )
+        try:
+            subprocess.Popen(["xdg-open", str(caminho)])
+        except OSError as erro:
+            self.label_status.configure(text=f"Não foi possível abrir o arquivo: {erro}")
 
     def realizar_pesquisa(self):
         termo = self.entrada_pesquisa.get().strip()
+        self.atualizar_biblioteca(termo)
 
         if not termo:
             self.label_status.configure(
@@ -495,12 +576,9 @@ class TelaPesquisa(ctk.CTkToplevel):
 
         self.botao_pesquisar.configure(
             state="disabled",
-            text="Pesquisando..."
+            text="..."
         )
-
-        self.label_status.configure(
-            text="Iniciando pesquisa..."
-        )
+        self.label_status.configure(text="Pesquisando também nas fontes online...")
 
         self.janela_resultados = Tela_exibição(master=self)
 
@@ -511,30 +589,41 @@ class TelaPesquisa(ctk.CTkToplevel):
         ).start()
 
     def executar_pesquisa(self, termo):
-        resultados = self.pesquisa.realizar_pesquisa(termo)
+        try:
+            resultados = self.pesquisa.realizar_pesquisa(termo)
+            erro = None
+        except Exception as excecao:
+            resultados = []
+            erro = str(excecao)
 
         self.after(
             0,
-            lambda: self.finalizar_pesquisa(resultados)
+            lambda: self.finalizar_pesquisa(resultados, erro)
         )
 
-    def finalizar_pesquisa(self, resultados):
+    def finalizar_pesquisa(self, resultados, erro=None):
         self.botao_pesquisar.configure(
             state="normal",
-            text="Pesquisar"
+            text=""
         )
+
+        if erro:
+            self.label_status.configure(
+                text=f"Erro ao realizar a pesquisa online: {erro}"
+            )
+            self.janela_resultados.exibir_resultados([])
+            return
 
         if not resultados:
             self.label_status.configure(
-                text="Nenhum resultado encontrado."
+                text="Nenhum resultado online encontrado."
             )
             self.janela_resultados.exibir_resultados([])
             return
 
         self.label_status.configure(
-            text=f"{len(resultados)} resultados encontrados."
+            text=f"{len(resultados)} resultados online encontrados."
         )
-
         self.janela_resultados.exibir_resultados(resultados)
 
 
@@ -544,5 +633,5 @@ if __name__ == "__main__":
 
     definir_tema(obter_tema())
 
-    tela = TelaPesquisa()
+    tela = TelaPesquisa(master=app)
     tela.mainloop()
