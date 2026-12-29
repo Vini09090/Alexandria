@@ -1,14 +1,23 @@
 import customtkinter as ctk
 import os
 import webbrowser
-
+from Janelas.tema import (
+    COR_FUNDO_PRINCIPAL,
+    COR_FUNDO_SECUNDARIO,
+    COR_CARTOES,
+    COR_DESTAQUE,
+    COR_HOVER,
+    COR_TEXTO_PRINCIPAL,
+    COR_TEXTO_SECUNDARIO,
+    COR_BORDAS
+)
 
 class Tela_exibição(ctk.CTkToplevel):
 
     def __init__(self, master=None, resultados=None):
         super().__init__(master)
 
-        self.geometry("900x700")
+        self.geometry("1920x1080")
         self.title("Alexandria - Resultados")
 
         titulo = ctk.CTkLabel(
