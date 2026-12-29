@@ -6,7 +6,17 @@ import random
 import webbrowser
 from Janelas.arquivos_integrado import Janela_arquivos
 from pathlib import Path
-from Janelas.Renderizador import GerenciadorImagem
+from icons.Renderizador import GerenciadorImagem
+from Janelas.tema import (
+    COR_FUNDO_PRINCIPAL,
+    COR_FUNDO_SECUNDARIO,
+    COR_CARTOES,
+    COR_DESTAQUE,
+    COR_HOVER,
+    COR_TEXTO_PRINCIPAL,
+    COR_TEXTO_SECUNDARIO,
+    COR_BORDAS
+)
 
 # Recursos incluídos na raiz do projeto/pacote.
 PASTA_ICONS = Path(__file__).resolve().parent.parent / "icons"
@@ -22,14 +32,14 @@ class TelaRedeNeuralCategorias(ctk.CTkToplevel):
     def __init__(self, master=None):
         super().__init__(master)
 
-        self.geometry("1200x800")
+        self.geometry("1920x1080")
         self.title("Alexandria - Rede Neural por Categorias")
-        self.configure(fg_color="#0b0b0b")
-        self.minsize(950, 650)
+        self.configure(fg_color=COR_FUNDO_PRINCIPAL)
+        self.minsize(1000, 800)
 
         self.header = ctk.CTkFrame(
             self,
-            fg_color="#080909",
+            fg_color=COR_FUNDO_PRINCIPAL,
             corner_radius=0,
             height=75
         )
@@ -40,26 +50,26 @@ class TelaRedeNeuralCategorias(ctk.CTkToplevel):
             self.header,
             text="🧠",
             font=ctk.CTkFont(size=28),
-            text_color="#E8F716"
+            text_color=COR_DESTAQUE
         ).pack(side="left", padx=(25, 8))
 
         ctk.CTkLabel(
             self.header,
             text="REDE NEURAL",
             font=("Arial", 24, "bold"),
-            text_color="white"
+            text_color=COR_TEXTO_PRINCIPAL
         ).pack(side="left")
 
         # Botão para adicionar um novo arquivo
         ctk.CTkButton(
             self.header,
             text="",
-            width=160,
-            height=38,
-            corner_radius=10,
-            fg_color="#202020",
-            hover_color="#303030",
-            text_color="white",
+            width=60,
+            height=30,
+            corner_radius=42,
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
             font=("Arial", 13, "bold"),
             command=self.adicionar_arquivo,
             image=GerenciadorImagem.Criar_icone(PASTA_ICONS / "add.png")
@@ -69,43 +79,28 @@ class TelaRedeNeuralCategorias(ctk.CTkToplevel):
         ctk.CTkButton(
             self.header,
             text="",
-            width=90,
-            height=38,
-            corner_radius=8,
-            fg_color="transparent",
-            hover_color="#242424",
-            text_color="#E8F716",
-            command=self.destroy,
+            width=60,
+            height=30,
+            corner_radius=42,
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            text_color=COR_DESTAQUE,
+            command=self.voltar,
             image=GerenciadorImagem.Criar_icone(PASTA_ICONS / "voltar.png")
         ).pack(side="right", padx=10)
 
         self.conteudo = ctk.CTkFrame(
             self,
-            fg_color="#0b0b0b",
+            fg_color=COR_FUNDO_PRINCIPAL,
             corner_radius=0
         )
         self.conteudo.pack(fill="both", expand=True, padx=25, pady=18)
-
-        ctk.CTkLabel(
-            self.conteudo,
-            text="Sua Rede Neural",
-            font=("Arial", 30, "bold"),
-            text_color="white"
-        ).pack(pady=(8, 4))
-
-        ctk.CTkLabel(
-            self.conteudo,
-            text="Cada ponto é um livro; cada cor é uma categoria da sua biblioteca",
-            font=("Arial", 15),
-            text_color="#9f9f9f"
-        ).pack(pady=(0, 16))
-
         self.rede_frame = ctk.CTkFrame(
             self.conteudo,
-            fg_color="#111111",
+            fg_color=COR_FUNDO_SECUNDARIO,
             corner_radius=12,
             border_width=1,
-            border_color="#242424"
+            border_color=COR_BORDAS
         )
         self.rede_frame.pack(fill="both", expand=True, padx=15, pady=5)
 
@@ -128,7 +123,7 @@ class TelaRedeNeuralCategorias(ctk.CTkToplevel):
 
         self.info_frame = ctk.CTkFrame(
             self.conteudo,
-            fg_color="#111111",
+            fg_color=COR_CARTOES,
             corner_radius=10,
             height=62
         )
@@ -140,7 +135,7 @@ class TelaRedeNeuralCategorias(ctk.CTkToplevel):
             self.info_frame,
             text="",
             font=("Arial", 18, "bold"),
-            text_color="#E8F716"
+            text_color=COR_DESTAQUE
         )
         self.contador_label.pack(side="left", padx=18)
 
@@ -176,6 +171,10 @@ class TelaRedeNeuralCategorias(ctk.CTkToplevel):
         self.constelacao.recarregar()
         self.atualizar_contador()
 
+    def voltar(self):
+        self.master.deiconify()
+        self.destroy()
+
 
 class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
     """
@@ -190,7 +189,7 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
             master,
             width=width,
             height=height,
-            bg="#111111",
+            bg=COR_FUNDO_SECUNDARIO,
             highlightthickness=0
         )
 
@@ -242,8 +241,6 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
             self.criar_estrela(categoria, nome, caminho)
 
     def gerar_cor(self, indice, total):
-        # Distribui os tons igualmente no círculo de cores,
-        # assim qualquer número de categorias recebe cores diferentes.
         matiz = indice / max(total, 1)
         r, g, b = colorsys.hsv_to_rgb(matiz, 0.65, 1.0)
         return "#{:02x}{:02x}{:02x}".format(int(r * 255), int(g * 255), int(b * 255))
@@ -268,11 +265,6 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
         }
 
     def calcular_centros(self):
-        """
-        Distribui as constelações em uma grade que se adapta ao tamanho do canvas.
-        Cada categoria ocupa uma célula, então nada se sobrepõe nem sai da tela,
-        seja em janela pequena ou em tela cheia.
-        """
         total = len(self.categorias)
         if total == 0:
             return
@@ -290,18 +282,15 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
             linha = indice // colunas
             coluna = indice % colunas
 
-            # A última linha (incompleta) fica centralizada
             na_linha = min(colunas, total - linha * colunas)
             margem_x = (self.width - na_linha * largura_celula) / 2
 
             cx = margem_x + (coluna + 0.5) * largura_celula
             cy = (linha + 0.5) * altura_celula + 10
 
-            # Categorias com mais livros ganham uma área um pouco maior
             fator = 0.55 + 0.45 * math.sqrt(categoria["quantidade"] / maior)
             raio = raio_max * fator
 
-            # Move as estrelas existentes junto com a constelação
             antigo_cx = categoria["cx"]
             antigo_cy = categoria["cy"]
             antigo_raio = categoria["raio"]
@@ -337,7 +326,6 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
         categoria = self.categorias[nome_categoria]
         cor = categoria["cor"]
 
-        # Nasce dentro da área da própria constelação
         angulo = random.uniform(0, 2 * math.pi)
         distancia = random.uniform(0, categoria["raio"] * 0.8)
         x = categoria["cx"] + distancia * math.cos(angulo)
@@ -360,7 +348,7 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
             x,
             y + 18,
             text=nome[:25],
-            fill="white",
+            fill=COR_TEXTO_PRINCIPAL,
             font=("Arial", 10),
             state="hidden"
         )
@@ -421,9 +409,6 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
         if os.path.exists(caminho):
             webbrowser.open(f"file://{os.path.abspath(caminho)}")
 
-    # ------------------------------------------------------------------
-    # Linhas: só ligam estrelas da mesma categoria
-    # ------------------------------------------------------------------
     def desenhar_linhas(self):
         self.delete("linha")
 
@@ -449,7 +434,6 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
                             tags="linha"
                         )
 
-        # Mantém as linhas atrás das estrelas e dos textos
         self.tag_lower("linha")
 
     # ------------------------------------------------------------------
@@ -462,8 +446,6 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
             estrela["x"] += estrela["vx"]
             estrela["y"] += estrela["vy"]
 
-            # Mantém a estrela dentro da região da sua constelação:
-            # ao sair do raio, é puxada de volta ao centro da categoria.
             dx = categoria["cx"] - estrela["x"]
             dy = categoria["cy"] - estrela["y"]
             distancia = math.hypot(dx, dy)
@@ -472,13 +454,11 @@ class ConstelacaoCategoriasCanvas(ctk.CTkCanvas):
                 estrela["vx"] += dx / distancia * 0.08
                 estrela["vy"] += dy / distancia * 0.08
 
-            # Limita a velocidade para o movimento continuar suave
             velocidade = math.hypot(estrela["vx"], estrela["vy"])
             if velocidade > 0.45:
                 estrela["vx"] *= 0.45 / velocidade
                 estrela["vy"] *= 0.45 / velocidade
 
-            # Pequena variação aleatória mantém a rede "viva"
             estrela["vx"] += random.uniform(-0.02, 0.02)
             estrela["vy"] += random.uniform(-0.02, 0.02)
 
