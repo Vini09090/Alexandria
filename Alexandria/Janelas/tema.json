@@ -1,0 +1,13 @@
+{
+    "tema": "Light",
+    "COR_FUNDO_PRINCIPAL" : "#080F1C",
+    "COR_FUNDO_SECUNDARIO" : "#111D32",
+    "COR_CARTOES" :"#172640",
+    "COR_DESTAQUE" : "#1769FF",
+    "COR_HOVER" : "#2585FF", 
+    "COR_TEXTO_PRINCIPAL" : "#F2F5FA",
+    "COR_TEXTO_SECUNDARIO" : "#A4B1C5",
+    "COR_BORDAS" : "#263B5A",
+    "COR_SELECAO" :"#172640"
+}
+
