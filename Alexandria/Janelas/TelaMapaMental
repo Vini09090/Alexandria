@@ -1,0 +1,1308 @@
+from __future__ import annotations
+import json
+import math
+import re
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog
+import customtkinter as ctk
+from PIL import ImageTk
+try:
+    from Janelas.tema import (
+        COR_BORDAS,
+        COR_CARTOES,
+        COR_DESTAQUE,
+        COR_FUNDO_PRINCIPAL,
+        COR_FUNDO_SECUNDARIO,
+        COR_HOVER,
+        COR_TEXTO_PRINCIPAL,
+        COR_TEXTO_SECUNDARIO,
+    )
+except ImportError:
+    COR_FUNDO_PRINCIPAL = "#17191f"
+    COR_FUNDO_SECUNDARIO = "#20232b"
+    COR_CARTOES = "#292d36"
+    COR_DESTAQUE = "#315bdb"
+    COR_HOVER = "#2448b5"
+    COR_TEXTO_PRINCIPAL = "#f2f2f2"
+    COR_TEXTO_SECUNDARIO = "#a5a9b3"
+    COR_BORDAS = "#383d49"
+
+try:
+    from PIL import Image, ImageTk
+    PIL_DISPONIVEL = True
+except ImportError:
+    Image = None
+    ImageTk = None
+    PIL_DISPONIVEL = False
+
+class Mapa_mental(ctk.CTkToplevel):
+    """
+    Editor de ideias com mapa mental estilo Canvas (Livre / Redes Neurais) e suporte a colaboradores.
+    """
+
+    def __init__(self, master=None, pasta_notas=None):
+        super().__init__(master)
+
+        self.title("Alexandria - Quadro")
+        self.geometry("1920x1080")
+        self.minsize(1200, 850)
+        self.configure(fg_color=COR_FUNDO_PRINCIPAL)
+
+        # Configuração de diretórios e arquivos de estado
+        self.pasta_base = Path(
+            pasta_notas or (Path.home() / "Biblioteca" / "Mapas_Mentais")
+        ).expanduser()
+        self.pasta_base.mkdir(parents=True, exist_ok=True)
+        self.pasta_quadros = self.pasta_base / "Quadros"
+        self.pasta_quadros.mkdir(parents=True, exist_ok=True)
+        self.quadro_atual = "Principal"
+        self.pasta_notas = self.pasta_base  # mantém compatibilidade com notas antigas
+        self.arquivo_posicoes = self.pasta_notas / "canvas_layout.json"
+        self.arquivo_conexoes = self.pasta_notas / "canvas_connections.json"
+        self.arquivo_colaboradores = self.pasta_base / "colaboradores.json"
+        self.conexoes_manuais = self.carregar_json(self.arquivo_conexoes, [])
+        self.formato_nos = "Cartão"
+        self.organizacao_canvas = "Livre"
+        self.modo_conexao = False
+        self.selecao_conexao = []
+
+        self.nota_atual: Path | None = None
+        self._salvamento_agendado = None
+        self._carregando = False
+        self._notas_visiveis: list[Path] = []
+        self._botoes_notas = []
+        self.imagens_referencias: dict[str, any] = {}
+        self.cache_imagens_pil = {}
+
+        # Estado do Canvas Interativo (Arrastar / Zoom / Modo)
+        self.posicoes_notas: dict[str, dict] = self.carregar_posicoes()
+        self.colaboradores: list[dict] = self.carregar_colaboradores()
+        self.nos_canvas: dict[str, int] = {}
+        self.no_selecionado: str | None = None
+        self.drag_data = {"x": 0, "y": 0, "item": None}
+        self.modo_canvas = "Livre"  # "Livre" (Quadro Branco) ou "Rede" (Redes Neurais Obsidian)
+
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        self.criar_header()
+        self.criar_painel_principal()
+
+        # Atalhos globais do teclado
+        self.bind_all("<Delete>", self.tratar_tecla_delete)
+        self.bind_all("<Return>", self.tratar_tecla_enter)
+        self.bind_all("<Control-f>", self.abrir_busca)
+        self.bind_all("<Control-F>", self.abrir_busca)
+
+        self.atualizar_lista_notas()
+
+        notas = self.listar_notas()
+        if notas:
+            # Carrega a primeira nota existente de forma segura sem criar lixo
+            self.abrir_nota(notas[0])
+        else:
+            # Só cria uma nota inicial padrão se a pasta estiver completamente vazia
+            self.nova_nota(forcar_criacao=True)
+
+        self.protocol("WM_DELETE_WINDOW", self.fechar)
+        self.after(150, self.desenhar_canvas)
+
+    def carregar_json(self, caminho, padrao):
+        try:
+            return json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else padrao
+        except (OSError, json.JSONDecodeError):
+            return padrao
+
+    def listar_quadros(self):
+        nomes = ["Principal"]
+        nomes.extend(sorted(p.name for p in self.pasta_quadros.iterdir() if p.is_dir()))
+        return nomes
+
+    def atualizar_abas_quadros(self):
+        if not hasattr(self, "abas_quadros_frame"):
+            return
+        for widget in self.abas_quadros_frame.winfo_children():
+            widget.destroy()
+        for nome in self.listar_quadros():
+            selecionada = nome == self.quadro_atual
+            ctk.CTkButton(
+                self.abas_quadros_frame, text=nome, width=max(78, min(130, len(nome)*9+24)),
+                height=34, corner_radius=8,
+                fg_color=COR_DESTAQUE if selecionada else COR_CARTOES,
+                hover_color=COR_HOVER, text_color=COR_TEXTO_PRINCIPAL,
+                command=lambda n=nome: self.trocar_quadro(n)
+            ).pack(side="left", padx=2)
+
+    def trocar_quadro(self, nome):
+        if not nome or nome == self.quadro_atual:
+            return
+        self.salvar_nota()
+        self.salvar_posicoes()
+        self.quadro_atual = nome
+        self.atualizar_abas_quadros()
+        self.pasta_notas = self.pasta_base if nome == "Principal" else self.pasta_quadros / nome
+        self.pasta_notas.mkdir(parents=True, exist_ok=True)
+        self.arquivo_posicoes = self.pasta_notas / "canvas_layout.json"
+        self.arquivo_conexoes = self.pasta_notas / "canvas_connections.json"
+        self.posicoes_notas = self.carregar_posicoes()
+        self.conexoes_manuais = self.carregar_json(self.arquivo_conexoes, [])
+        self.nota_atual = None
+        self._carregando = True
+        self.titulo_nota.delete(0, "end")
+        self.editor.delete("1.0", "end")
+        self.titulo_nota.insert(0, "Nova ideia")
+        self._carregando = False
+        self.caminho_label.configure(text=f"Quadro: {nome}")
+        self.status.configure(text="Quadro carregado")
+        self.atualizar_lista_notas()
+        notas = self.listar_notas()
+        if notas:
+            self.abrir_nota(notas[0])
+        else:
+            self.atualizar_contagem()
+            self.atualizar_painel_midias()
+        self.after_idle(self.desenhar_canvas)
+
+    def criar_quadro(self):
+        nome = simpledialog.askstring("Novo quadro", "Nome do novo quadro:", parent=self)
+        if not nome:
+            return
+        nome = self.nome_seguro(nome)
+        if nome.casefold() == "principal" or (self.pasta_quadros / nome).exists():
+            messagebox.showwarning("Quadro existente", "Já existe um quadro com esse nome.", parent=self)
+            return
+        (self.pasta_quadros / nome).mkdir(parents=True, exist_ok=True)
+        self.trocar_quadro(nome)
+
+    def salvar_conexoes(self):
+        try:
+            self.arquivo_conexoes.write_text(
+                json.dumps(self.conexoes_manuais, ensure_ascii=False, indent=2),
+                encoding="utf-8"
+            )
+        except OSError as erro:
+            messagebox.showerror("Erro", f"Não foi possível salvar as conexões: {erro}", parent=self)
+
+    # ------------------------------------------------------------------
+    # Interface Base e Navegação (Escalonada para 1920x1080)
+    # ------------------------------------------------------------------
+
+    def criar_header(self):
+        self.header = ctk.CTkFrame(
+            self, height=64, corner_radius=0, fg_color=COR_FUNDO_PRINCIPAL
+        )
+        self.header.grid(row=0, column=0, columnspan=2, sticky="ew")
+        self.header.grid_propagate(False)
+        self.header.grid_columnconfigure(1, weight=1)
+
+        voltar = ctk.CTkButton(
+            self.header,
+            text="←",
+            width=44,
+            height=38,
+            fg_color=COR_FUNDO_SECUNDARIO,
+            hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
+            font=ctk.CTkFont(size=18, weight="bold"),
+            command=self.voltar,
+        )
+        voltar.grid(row=0, column=0, padx=(16, 12), pady=12)
+
+        self.status = ctk.CTkLabel(
+            self.header,
+            text="Salvo",
+            text_color=COR_TEXTO_SECUNDARIO,
+            font=ctk.CTkFont(size=14),
+        )
+        self.abas_quadros_frame = ctk.CTkFrame(self.header, fg_color="transparent")
+        self.abas_quadros_frame.grid(row=0, column=2, padx=6, sticky="e")
+        self.atualizar_abas_quadros()
+        ctk.CTkButton(
+            self.header, text="+", width=34, height=34,
+            command=self.criar_quadro, fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER, font=ctk.CTkFont(size=18, weight="bold")
+        ).grid(row=0, column=3, padx=5)
+        self.status.grid(row=0, column=4, padx=12)
+
+    def criar_barra_lateral_compacta(self):
+        """Barra lateral compacta estilo Canvas (68px) com ícones maiores e legíveis."""
+        self.barra_lateral = ctk.CTkFrame(
+            self, width=54, corner_radius=12, fg_color=COR_FUNDO_SECUNDARIO
+        )
+        self.barra_lateral.grid(
+            row=1, column=0, sticky="nsew", padx=(6, 4), pady=(4, 8)
+        )
+        self.barra_lateral.grid_propagate(False)
+
+        # Botão Nova Nota (+)
+        ctk.CTkButton(
+            self.barra_lateral,
+            text="+",
+            width=48,
+            height=48,
+            corner_radius=10,
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            font=ctk.CTkFont(size=22, weight="bold"),
+            command=lambda: self.nova_nota(forcar_criacao=True),
+        ).pack(pady=(16, 10), padx=10)
+
+        # Botão Excluir Nota (Lixeira)
+        ctk.CTkButton(
+            self.barra_lateral,
+            text="🗑",
+            width=48,
+            height=48,
+            corner_radius=10,
+            fg_color="#8d343b",
+            hover_color="#702830",
+            font=ctk.CTkFont(size=18),
+            command=self.excluir_nota,
+        ).pack(pady=6, padx=10)
+
+        # Lista de Ícones de Notas em Rolagem
+        self.lista_notas = ctk.CTkScrollableFrame(
+            self.barra_lateral,
+            fg_color="transparent",
+            scrollbar_button_color=COR_BORDAS,
+            width=48,
+        )
+        self.lista_notas.pack(fill="both", expand=True, padx=4, pady=8)
+
+    def criar_painel_principal(self):
+        """Quadro branco como tela principal; editor e colaboradores ficam em abas."""
+        self.tabview = ctk.CTkTabview(
+            self, fg_color=COR_FUNDO_SECUNDARIO,
+            segmented_button_selected_color=COR_DESTAQUE,
+            segmented_button_selected_hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
+        )
+        self.tabview.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
+        self.aba_canvas = self.tabview.add("Quadro")
+        self.aba_editor = self.tabview.add("Editor")
+        self.aba_colaboradores = self.tabview.add("Colaboradores")
+        self.criar_canvas_mental(self.aba_canvas)
+        self.criar_editor(self.aba_editor)
+        self.criar_painel_colaboradores(self.aba_colaboradores)
+        self.tabview.set("Quadro")
+
+    # ------------------------------------------------------------------
+    # Editor de Notas com Renderização Visual de Imagens e Fontes Maiores
+    # ------------------------------------------------------------------
+
+    def criar_editor(self, parent):
+        parent.grid_columnconfigure(0, weight=1)
+        parent.grid_rowconfigure(2, weight=1)
+
+        barra_ferramentas = ctk.CTkFrame(parent, fg_color="transparent")
+        barra_ferramentas.grid(row=0, column=0, sticky="ew", padx=10, pady=(6, 2))
+
+        self.caminho_label = ctk.CTkLabel(
+            barra_ferramentas,
+            text="Nova nota",
+            text_color=COR_TEXTO_SECUNDARIO,
+            font=ctk.CTkFont(size=14),
+        )
+        self.caminho_label.pack(side="left")
+
+        self.menu_anexos = ctk.CTkOptionMenu(
+            barra_ferramentas,
+            values=["Adicionar mídia...", "Imagem", "Áudio"],
+            width=150, height=34,
+            fg_color=COR_CARTOES, button_color=COR_DESTAQUE,
+            button_hover_color=COR_HOVER,
+            command=self.escolher_midia
+        )
+        self.menu_anexos.set("Adicionar mídia...")
+        self.menu_anexos.pack(side="right", padx=6)
+
+        self.titulo_nota = ctk.CTkEntry(
+            parent,
+            placeholder_text="Título da Ideia",
+            height=54,
+            font=ctk.CTkFont(size=28, weight="bold"),
+            fg_color="transparent",
+            border_width=0,
+            text_color=COR_TEXTO_PRINCIPAL,
+        )
+        self.titulo_nota.grid(row=1, column=0, sticky="ew", padx=10, pady=(2, 4))
+        self.titulo_nota.bind("<KeyRelease>", self.agendar_salvamento)
+
+        # Caixa de texto redimensionada para boa legibilidade em 1080p
+        self.editor = ctk.CTkTextbox(
+            parent,
+            wrap="word",
+            activate_scrollbars=True,
+            fg_color=COR_FUNDO_PRINCIPAL,
+            text_color=COR_TEXTO_PRINCIPAL,
+            border_width=1,
+            border_color=COR_BORDAS,
+            corner_radius=10,
+            font=ctk.CTkFont(family="Arial", size=16),
+        )
+        self.editor.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 4))
+        self.editor.bind("<KeyRelease>", self.agendar_salvamento)
+
+        # Painel visual para exibir as mídias incorporadas diretamente na nota
+        self.painel_midias = ctk.CTkScrollableFrame(
+            parent,
+            height=130,
+            orientation="horizontal",
+            fg_color="transparent",
+        )
+        self.painel_midias.grid(row=3, column=0, sticky="ew", padx=20, pady=(0, 6))
+
+        rodape = ctk.CTkFrame(parent, fg_color="transparent")
+        rodape.grid(row=4, column=0, sticky="ew", padx=10, pady=(0, 5))
+
+        self.contagem = ctk.CTkLabel(
+            rodape,
+            text="0 palavras",
+            text_color=COR_TEXTO_SECUNDARIO,
+            font=ctk.CTkFont(size=13),
+        )
+        self.contagem.pack(side="right")
+
+    def escolher_midia(self, escolha):
+        if escolha == "Imagem":
+            self.anexar_imagem()
+        elif escolha == "Áudio":
+            self.anexar_audio()
+        self.menu_anexos.set("Adicionar mídia...")
+
+    def anexar_imagem(self):
+        fpath = filedialog.askopenfilename(
+            title="Selecionar Imagem",
+            filetypes=[("Imagens", "*.png *.jpg *.jpeg *.gif *.bmp")],
+        )
+        if fpath:
+            ref = f"\n![Imagem]({fpath})\n"
+            self.editor.insert("insert", ref)
+            self.agendar_salvamento()
+            self.atualizar_painel_midias()
+
+    def anexar_audio(self):
+        fpath = filedialog.askopenfilename(
+            title="Selecionar Áudio",
+            filetypes=[("Arquivos de Áudio", "*.mp3 *.wav *.ogg *.m4a")],
+        )
+        if fpath:
+            ref = f"\n![Audio]({fpath})\n"
+            self.editor.insert("insert", ref)
+            self.agendar_salvamento()
+            self.atualizar_painel_midias()
+
+    def atualizar_painel_midias(self):
+        for w in self.painel_midias.winfo_children():
+            w.destroy()
+        self.imagens_referencias.clear()
+
+        texto = self.editor.get("1.0", "end-1c")
+        midias = re.findall(r"!\[(?:Imagem|Audio)\]\((.*?)\)", texto)
+
+        for midia_path in midias:
+            p = Path(midia_path)
+            if not p.exists():
+                continue
+
+            ext = p.suffix.lower()
+            if ext in [".png", ".jpg", ".jpeg", ".gif", ".bmp"] and Image and ImageTk:
+                try:
+                    img_pil = Image.open(p)
+                    img_pil.thumbnail((110, 100))
+                    img_tk = ImageTk.PhotoImage(img_pil)
+                    self.imagens_referencias[str(p)] = img_tk
+
+                    card_img = ctk.CTkFrame(self.painel_midias, fg_color=COR_CARTOES, corner_radius=8)
+                    card_img.pack(side="left", padx=6, pady=4)
+
+                    lbl_img = ctk.CTkLabel(card_img, text="", image=img_tk)
+                    lbl_img.pack(padx=6, pady=(6, 2))
+
+                    ctk.CTkLabel(
+                        card_img,
+                        text=p.name[:14],
+                        text_color=COR_TEXTO_PRINCIPAL,
+                        font=ctk.CTkFont(size=11),
+                    ).pack(padx=6, pady=(0, 6))
+                except Exception:
+                    self.criar_card_generico_midia(p, ext)
+            else:
+                self.criar_card_generico_midia(p, ext)
+
+    def criar_card_generico_midia(self, p: Path, ext: str):
+        icone = "🖼" if ext in [".png", ".jpg", ".jpeg", ".gif", ".bmp"] else "🎵"
+        card = ctk.CTkFrame(self.painel_midias, fg_color=COR_CARTOES, corner_radius=8)
+        card.pack(side="left", padx=6, pady=4)
+        ctk.CTkLabel(
+            card,
+            text=f"{icone} {p.name[:16]}",
+            text_color=COR_TEXTO_PRINCIPAL,
+            font=ctk.CTkFont(size=12, weight="bold"),
+            padx=10,
+            pady=12,
+        ).pack()
+
+    # ------------------------------------------------------------------
+    # Canvas Mental Dual: Modo Livre (Quadro Branco) vs Modo Rede (Obsidian)
+    # ------------------------------------------------------------------
+
+    def criar_canvas_mental(self, parent):
+        """Quadro branco amplo com barra de ferramentas flutuante, móvel e recolhível."""
+        parent.grid_columnconfigure(0, weight=1)
+        parent.grid_rowconfigure(0, weight=1)
+        self.canvas = tk.Canvas(
+            parent, bg=COR_FUNDO_PRINCIPAL, highlightthickness=0,
+            scrollregion=(0, 0, 3000, 2200)
+        )
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.criar_barra_flutuante(parent)
+        self.canvas.bind("<ButtonPress-1>", self.on_canvas_click)
+        self.canvas.bind("<B1-Motion>", self.on_canvas_drag)
+        self.canvas.bind("<ButtonRelease-1>", self.on_canvas_release)
+        self.canvas.bind("<Double-Button-1>", self.on_canvas_double_click)
+        self.canvas.bind("<Configure>", lambda _e: self.after_idle(self.desenhar_canvas))
+
+    def criar_barra_flutuante(self, parent):
+        self.barra_flutuante = ctk.CTkFrame(
+            parent, fg_color=COR_FUNDO_SECUNDARIO, corner_radius=12,
+            border_width=1, border_color=COR_BORDAS
+        )
+        self.barra_flutuante.place(x=18, y=18)
+        self.cabecalho_barra = ctk.CTkFrame(
+            self.barra_flutuante, fg_color="transparent", height=34
+        )
+        self.cabecalho_barra.pack(fill="x", padx=7, pady=(6, 2))
+        self.cabecalho_barra.pack_propagate(False)
+        self.alca_barra = ctk.CTkLabel(
+            self.cabecalho_barra, text="⠿  Ferramentas",
+            text_color=COR_TEXTO_PRINCIPAL,
+            font=ctk.CTkFont(size=13, weight="bold"), cursor="fleur"
+        )
+        self.alca_barra.pack(side="left", padx=7, fill="y")
+        self.botao_recolher = ctk.CTkButton(
+            self.cabecalho_barra, text="−", width=28, height=27,
+            fg_color=COR_CARTOES, hover_color=COR_HOVER,
+            command=self.alternar_barra
+        )
+        self.botao_recolher.pack(side="right", padx=2)
+        self.conteudo_barra = ctk.CTkFrame(
+            self.barra_flutuante, fg_color="transparent"
+        )
+        self.conteudo_barra.pack(fill="both", padx=8, pady=(2, 8))
+
+        botoes = [
+            ("＋  Nova nota", self.nova_nota_no_quadro),
+            ("✎  Editar nota", self.editar_nota_selecionada),
+            ("↗  Conectar notas", self.ativar_conexao),
+            ("⌘  Colaboradores", lambda: self.tabview.set("Colaboradores")),
+        ]
+        for texto, comando in botoes:
+            ctk.CTkButton(
+                self.conteudo_barra, text=texto, height=34, anchor="w",
+                fg_color=COR_CARTOES, hover_color=COR_HOVER,
+                text_color=COR_TEXTO_PRINCIPAL, command=comando
+            ).pack(fill="x", pady=3)
+
+        self.menu_organizacao = ctk.CTkOptionMenu(
+            self.conteudo_barra,
+            values=["Livre", "Árvore", "Pares", "Trios", "Ordem de chegada"],
+            width=170, height=32, command=self.alterar_organizacao
+        )
+        self.menu_organizacao.set("Organizar: Livre")
+        self.menu_organizacao.pack(fill="x", pady=3)
+        self.menu_formato = ctk.CTkOptionMenu(
+            self.conteudo_barra,
+            values=["Cartão", "Retângulo", "Oval", "Etiqueta"],
+            width=170, height=32, command=self.alterar_formato
+        )
+        self.menu_formato.set("Formato: Cartão")
+        self.menu_formato.pack(fill="x", pady=3)
+        self.menu_midia_quadro = ctk.CTkOptionMenu(
+            self.conteudo_barra,
+            values=["Adicionar mídia", "Imagem", "Áudio"],
+            width=170, height=32, command=self.escolher_midia_no_quadro
+        )
+        self.menu_midia_quadro.set("Adicionar mídia")
+        self.menu_midia_quadro.pack(fill="x", pady=3)
+        ctk.CTkButton(
+            self.conteudo_barra, text="Reorganizar quadro", height=32,
+            fg_color=COR_DESTAQUE, hover_color=COR_HOVER,
+            command=self.reorganizar_quadro
+        ).pack(fill="x", pady=(5, 2))
+
+        for widget in (self.cabecalho_barra, self.alca_barra):
+            widget.bind("<ButtonPress-1>", self.iniciar_movimento_barra)
+            widget.bind("<B1-Motion>", self.mover_barra)
+
+    def iniciar_movimento_barra(self, event):
+        self._barra_drag_x = event.x_root - self.barra_flutuante.winfo_rootx()
+        self._barra_drag_y = event.y_root - self.barra_flutuante.winfo_rooty()
+
+    def mover_barra(self, event):
+        x = max(0, event.x_root - self._barra_drag_x - self.aba_canvas.winfo_rootx())
+        y = max(0, event.y_root - self._barra_drag_y - self.aba_canvas.winfo_rooty())
+        self.barra_flutuante.place(x=x, y=y)
+
+    def alternar_barra(self):
+        if self.conteudo_barra.winfo_manager():
+            self.conteudo_barra.pack_forget()
+            self.botao_recolher.configure(text="+")
+        else:
+            self.conteudo_barra.pack(fill="both", padx=8, pady=(2, 8))
+            self.botao_recolher.configure(text="−")
+
+    def nova_nota_no_quadro(self):
+        self.nova_nota(forcar_criacao=True)
+        self.tabview.set("Editor")
+        self.titulo_nota.focus_set()
+
+    def editar_nota_selecionada(self):
+        if self.no_selecionado:
+            caminho = self.pasta_notas / f"{self.no_selecionado}.md"
+            if caminho.exists():
+                self.abrir_nota(caminho)
+        elif self.listar_notas():
+            self.abrir_nota(self.listar_notas()[0])
+        self.tabview.set("Editor")
+
+    def reorganizar_quadro(self):
+        self.aplicar_organizacao()
+        self.desenhar_canvas()
+
+    def escolher_midia_no_quadro(self, escolha):
+        if escolha in ("Imagem", "Áudio"):
+            if self.nota_atual is None:
+                self.nova_nota(forcar_criacao=True)
+            self.tabview.set("Editor")
+            self.escolher_midia(escolha)
+        self.menu_midia_quadro.set("Adicionar mídia")
+
+    def alterar_organizacao(self, valor):
+        self.organizacao_canvas = valor
+        self.aplicar_organizacao()
+        self.desenhar_canvas()
+
+    def alterar_formato(self, valor):
+        self.formato_nos = valor
+        self.desenhar_canvas()
+
+    def ativar_conexao(self):
+        self.modo_conexao = not self.modo_conexao
+        self.selecao_conexao = []
+        texto = "Clique em duas notas para criar uma seta." if self.modo_conexao else "Modo de conexão encerrado."
+        self.status.configure(text=texto)
+
+    def aplicar_organizacao(self):
+        notas = self.listar_notas()
+        largura = max(self.canvas.winfo_width(), 1100)
+        espacamento_x, espacamento_y = 230, 145
+        for idx, nota in enumerate(notas):
+            nome = nota.stem
+            if self.organizacao_canvas == "Árvore":
+                nivel = int(math.log2(idx + 1)) if idx else 0
+                inicio = 2 ** nivel - 1
+                pos_no_nivel = idx - inicio
+                qtd = 2 ** nivel
+                x = largura / (qtd + 1) * (pos_no_nivel + 1) - 90
+                y = 70 + nivel * espacamento_y
+            elif self.organizacao_canvas == "Pares":
+                x, y = 90 + (idx // 2) * 2 * espacamento_x, 80 + (idx % 2) * espacamento_y
+            elif self.organizacao_canvas == "Trios":
+                x, y = 90 + (idx // 3) * 3 * espacamento_x, 80 + (idx % 3) * espacamento_y
+            elif self.organizacao_canvas == "Ordem de chegada":
+                colunas = max(1, int(largura // 230))
+                x, y = 80 + (idx % colunas) * 215, 80 + (idx // colunas) * 115
+            else:
+                continue
+            self.posicoes_notas[nome] = {"x": x, "y": y}
+        self.salvar_posicoes()
+
+    def carregar_posicoes(self) -> dict:
+        if self.arquivo_posicoes.exists():
+            try:
+                return json.loads(self.arquivo_posicoes.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        return {}
+
+    def salvar_posicoes(self):
+        try:
+            self.arquivo_posicoes.write_text(
+                json.dumps(self.posicoes_notas, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            print(f"Erro ao salvar posições do canvas: {e}")
+
+    def desenhar_canvas(self):
+        self.canvas.delete("all")
+        self.nos_canvas.clear()
+
+        notas, conexoes = self.mapa_de_conexoes()
+        conexoes.extend(tuple(c) for c in self.conexoes_manuais if len(c) == 2)
+        if not notas:
+            self.canvas.create_text(
+                600,
+                400,
+                text="Nenhuma nota disponível para exibir no Canvas.",
+                fill=COR_TEXTO_SECUNDARIO,
+                font=("Arial", 16),
+            )
+            return
+
+        largura_canvas = max(self.canvas.winfo_width(), 1000)
+        altura_canvas = max(self.canvas.winfo_height(), 700)
+
+        # Se o usuário escolheu o modo "Rede" (Redes Neurais fixas em círculo / conexões automáticas)
+        if self.modo_canvas == "Rede":
+            centro_x, centro_y = largura_canvas / 2, altura_canvas / 2
+            raio = min(largura_canvas, altura_canvas) * 0.38
+            nomes = [p.stem for p in notas]
+            
+            for i, nome in enumerate(nomes):
+                angulo = (2 * math.pi * i / max(len(nomes), 1)) - math.pi / 2
+                self.posicoes_notas[nome] = {
+                    "x": centro_x + raio * math.cos(angulo) - 90,
+                    "y": centro_y + raio * math.sin(angulo) - 35
+                }
+
+        # Modo Livre (Grade inicial para novas notas ou posições personalizadas salvas)
+        else:
+            cols = max(1, int(math.sqrt(len(notas))))
+            for idx, nota_path in enumerate(notas):
+                nome = nota_path.stem
+                if nome not in self.posicoes_notas:
+                    col = idx % cols
+                    row = idx // cols
+                    self.posicoes_notas[nome] = {"x": 120 + col * 260, "y": 100 + row * 160}
+
+        if self.organizacao_canvas != "Livre":
+            self.aplicar_organizacao()
+        pos_map = {n.stem: self.posicoes_notas.get(n.stem, {"x": 0, "y": 0}) for n in notas}
+        
+        # Desenha as Conexões
+        for orig, dest in conexoes:
+            if orig in pos_map and dest in pos_map:
+                p1 = pos_map[orig]
+                p2 = pos_map[dest]
+                self.canvas.create_line(
+                    p1["x"] + 90,
+                    p1["y"] + 35,
+                    p2["x"] + 90,
+                    p2["y"] + 35,
+                    fill=COR_DESTAQUE,
+                    width=2.5,
+                    dash=(5, 3),
+                    arrow=tk.LAST,
+                )
+
+        # Desenha os Blocos de Notas com proporções maiores (adequadas para 1920x1080)
+        for nota_path in notas:
+            nome = nota_path.stem
+            pos = self.posicoes_notas.get(nome, {"x": 100, "y": 100})
+            x, y = pos["x"], pos["y"]
+
+            destaque = (nome == self.no_selecionado)
+            cor_borda = COR_DESTAQUE if destaque else COR_BORDAS
+            largura_borda = 3 if destaque else 1
+
+            desenho = {
+                "Cartão": self.canvas.create_rectangle,
+                "Retângulo": self.canvas.create_rectangle,
+                "Oval": self.canvas.create_oval,
+                "Etiqueta": self.canvas.create_polygon,
+            }.get(self.formato_nos, self.canvas.create_rectangle)
+            if self.formato_nos == "Etiqueta":
+                coords = (x, y+12, x+22, y, x+180, y, x+180, y+70, x+22, y+70)
+                rect = desenho(*coords, fill=COR_CARTOES, outline=cor_borda,
+                               width=largura_borda, tags=("no", nome))
+            else:
+                rect = desenho(x, y, x+180, y+70, fill=COR_CARTOES,
+                               outline=cor_borda, width=largura_borda, tags=("no", nome))
+            self.canvas.create_text(
+                x + 90,
+                y + 35,
+                text=nome[:22],
+                fill=COR_TEXTO_PRINCIPAL,
+                font=("Arial", 12, "bold"),
+                width=160,
+                tags=("no", nome),
+            )
+            self.nos_canvas[nome] = rect
+
+    def on_canvas_click(self, event):
+        item = self.canvas.find_withtag("current")
+        if item:
+            tags = self.canvas.gettags(item[0])
+            if "no" in tags:
+                nome_nota = tags[1]
+                if self.modo_conexao:
+                    if nome_nota not in self.selecao_conexao:
+                        self.selecao_conexao.append(nome_nota)
+                    if len(self.selecao_conexao) == 2:
+                        origem, destino = self.selecao_conexao
+                        if origem != destino and [origem, destino] not in self.conexoes_manuais:
+                            self.conexoes_manuais.append([origem, destino])
+                            self.salvar_conexoes()
+                        self.selecao_conexao = []
+                        self.modo_conexao = False
+                        self.status.configure(text="Seta criada.")
+                        self.desenhar_canvas()
+                    return
+                self.no_selecionado = nome_nota
+                self.drag_data["item"] = nome_nota
+                self.drag_data["x"] = event.x
+                self.drag_data["y"] = event.y
+                self.desenhar_canvas()
+                return
+        self.no_selecionado = None
+        self.desenhar_canvas()
+
+    def on_canvas_drag(self, event):
+        # Apenas permite arrastar blocos livremente se estiver no modo Livre/Quadro Branco
+        if self.modo_canvas == "Livre":
+            nome_nota = self.drag_data["item"]
+            if nome_nota and nome_nota in self.posicoes_notas:
+                dx = event.x - self.drag_data["x"]
+                dy = event.y - self.drag_data["y"]
+                self.posicoes_notas[nome_nota]["x"] += dx
+                self.posicoes_notas[nome_nota]["y"] += dy
+                self.drag_data["x"] = event.x
+                self.drag_data["y"] = event.y
+                self.desenhar_canvas()
+
+    def on_canvas_release(self, _event):
+        if self.drag_data["item"]:
+            self.drag_data["item"] = None
+            if self.modo_canvas == "Livre":
+                self.salvar_posicoes()
+
+    def on_canvas_double_click(self, _event):
+        if self.no_selecionado:
+            caminho = self.pasta_notas / f"{self.no_selecionado}.md"
+            if caminho.exists():
+                self.abrir_nota(caminho)
+                self.tabview.set("Editor")
+
+    # ------------------------------------------------------------------
+    # Gestão de Colaboradores
+    # ------------------------------------------------------------------
+
+    def criar_painel_colaboradores(self, parent):
+        parent.grid_columnconfigure(0, weight=1)
+        parent.grid_rowconfigure(2, weight=1)
+
+        painel_add = ctk.CTkFrame(parent, fg_color="transparent")
+        painel_add.grid(row=0, column=0, sticky="ew", padx=20, pady=16)
+
+        ctk.CTkLabel(
+            painel_add,
+            text="Gerenciar Acessos ao Espaço de Trabalho",
+            font=ctk.CTkFont(size=20, weight="bold"),
+            text_color=COR_TEXTO_PRINCIPAL,
+        ).pack(anchor="w", pady=(0, 10))
+
+        form = ctk.CTkFrame(painel_add, fg_color=COR_CARTOES)
+        form.pack(fill="x", pady=6)
+
+        self.input_colab_nome = ctk.CTkEntry(
+            form, placeholder_text="Nome do Colaborador", width=240, height=40, font=ctk.CTkFont(size=14)
+        )
+        self.input_colab_nome.pack(side="left", padx=10, pady=10)
+
+        self.input_colab_email = ctk.CTkEntry(
+            form, placeholder_text="email@exemplo.com", width=280, height=40, font=ctk.CTkFont(size=14)
+        )
+        self.input_colab_email.pack(side="left", padx=10, pady=10)
+
+        self.input_colab_permissao = ctk.CTkOptionMenu(
+            form, values=["Leitura", "Edição", "Administrador"], width=160, height=40, font=ctk.CTkFont(size=14)
+        )
+        self.input_colab_permissao.pack(side="left", padx=10, pady=10)
+
+        ctk.CTkButton(
+            form,
+            text="+ Adicionar",
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            height=40,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            command=self.adicionar_colaborador,
+        ).pack(side="left", padx=10, pady=10)
+
+        self.lista_colaboradores_frame = ctk.CTkScrollableFrame(
+            parent, fg_color=COR_FUNDO_PRINCIPAL, border_color=COR_BORDAS, border_width=1
+        )
+        self.lista_colaboradores_frame.grid(
+            row=2, column=0, sticky="nsew", padx=20, pady=(0, 20)
+        )
+
+        self.atualizar_lista_colaboradores()
+
+    def carregar_colaboradores(self) -> list[dict]:
+        if self.arquivo_colaboradores.exists():
+            try:
+                return json.loads(
+                    self.arquivo_colaboradores.read_text(encoding="utf-8")
+                )
+            except Exception:
+                pass
+        return [
+            {"nome": "Vinicius (Você)", "email": "autor@alexandria.local", "permissao": "Administrador"}
+        ]
+
+    def salvar_colaboradores(self):
+        try:
+            self.arquivo_colaboradores.write_text(
+                json.dumps(self.colaboradores, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception as e:
+            print(f"Erro ao salvar colaboradores: {e}")
+
+    def adicionar_colaborador(self):
+        nome = self.input_colab_nome.get().strip()
+        email = self.input_colab_email.get().strip()
+        permissao = self.input_colab_permissao.get()
+
+        if not nome or not email:
+            messagebox.showwarning(
+                "Atenção", "Preencha o nome e o e-mail do colaborador.", parent=self
+            )
+            return
+
+        self.colaboradores.append(
+            {"nome": nome, "email": email, "permissao": permissao}
+        )
+        self.salvar_colaboradores()
+        self.atualizar_lista_colaboradores()
+
+        self.input_colab_nome.delete(0, "end")
+        self.input_colab_email.delete(0, "end")
+
+    def remover_colaborador(self, index: int):
+        if 0 <= index < len(self.colaboradores):
+            self.colaboradores.pop(index)
+            self.salvar_colaboradores()
+            self.atualizar_lista_colaboradores()
+
+    def atualizar_lista_colaboradores(self):
+        for w in self.lista_colaboradores_frame.winfo_children():
+            w.destroy()
+
+        header = ctk.CTkFrame(self.lista_colaboradores_frame, fg_color="transparent")
+        header.pack(fill="x", padx=10, pady=6)
+
+        ctk.CTkLabel(
+            header, text="Nome", width=220, anchor="w", font=ctk.CTkFont(size=14, weight="bold")
+        ).pack(side="left")
+        ctk.CTkLabel(
+            header, text="E-mail", width=280, anchor="w", font=ctk.CTkFont(size=14, weight="bold")
+        ).pack(side="left")
+        ctk.CTkLabel(
+            header, text="Permissão", width=150, anchor="w", font=ctk.CTkFont(size=14, weight="bold")
+        ).pack(side="left")
+
+        for idx, colab in enumerate(self.colaboradores):
+            row = ctk.CTkFrame(self.lista_colaboradores_frame, fg_color=COR_CARTOES)
+            row.pack(fill="x", padx=6, pady=4)
+
+            ctk.CTkLabel(row, text=colab["nome"], width=220, anchor="w", font=ctk.CTkFont(size=13)).pack(
+                side="left", padx=8
+            )
+            ctk.CTkLabel(row, text=colab["email"], width=280, anchor="w", font=ctk.CTkFont(size=13)).pack(
+                side="left", padx=8
+            )
+            ctk.CTkLabel(
+                row,
+                text=colab["permissao"],
+                width=150,
+                anchor="w",
+                text_color=COR_DESTAQUE,
+                font=ctk.CTkFont(size=13, weight="bold"),
+            ).pack(side="left", padx=8)
+
+            if colab["permissao"] != "Administrador":
+                ctk.CTkButton(
+                    row,
+                    text="Remover",
+                    width=90,
+                    height=28,
+                    fg_color="#8d343b",
+                    hover_color="#702830",
+                    font=ctk.CTkFont(size=12),
+                    command=lambda i=idx: self.remover_colaborador(i),
+                ).pack(side="right", padx=8, pady=6)
+
+    # ------------------------------------------------------------------
+    # Operações de Notas e Correção de Loop de Criação Automática
+    # ------------------------------------------------------------------
+
+    def listar_notas(self) -> list[Path]:
+        return sorted(
+            self.pasta_notas.glob("*.md"),
+            key=lambda caminho: caminho.stem.casefold(),
+        )
+
+    def atualizar_lista_notas(self, filtro=""):
+        """Atualiza os caminhos das notas e, se existir, a lista lateral legada.
+
+        A interface atual usa o Canvas como área principal e não cria mais a
+        antiga barra lateral. Por isso, ``lista_notas`` é opcional: a ausência
+        desse widget não deve impedir a atualização do quadro.
+        """
+        lista_widget = getattr(self, "lista_notas", None)
+        if lista_widget is not None and lista_widget.winfo_exists():
+            for widget in lista_widget.winfo_children():
+                widget.destroy()
+
+        self._botoes_notas.clear()
+        filtro = filtro.casefold().strip()
+        self._notas_visiveis = []
+
+        for caminho in self.listar_notas():
+            try:
+                conteudo = caminho.read_text(encoding="utf-8")
+            except OSError:
+                continue
+
+            if (
+                filtro
+                and filtro not in caminho.stem.casefold()
+                and filtro not in conteudo.casefold()
+            ):
+                continue
+
+            self._notas_visiveis.append(caminho)
+
+            # A lista de botões só é construída quando o widget antigo existe.
+            # No layout de quadro branco, as notas são exibidas diretamente no Canvas.
+            if lista_widget is not None and lista_widget.winfo_exists():
+                selecionada = caminho == self.nota_atual
+                inicial = caminho.stem[0].upper() if caminho.stem else "N"
+                botao = ctk.CTkButton(
+                    lista_widget,
+                    text=inicial,
+                    width=42,
+                    height=42,
+                    corner_radius=10,
+                    fg_color=COR_DESTAQUE if selecionada else COR_CARTOES,
+                    hover_color=COR_HOVER,
+                    text_color=COR_TEXTO_PRINCIPAL,
+                    font=ctk.CTkFont(size=14, weight="bold"),
+                    command=lambda p=caminho: self.abrir_nota(p),
+                )
+                botao.pack(pady=4)
+                self._botoes_notas.append(botao)
+
+        # Atualiza o quadro mesmo quando não há uma lista lateral.
+        if hasattr(self, "canvas") and self.canvas.winfo_exists():
+            self.desenhar_canvas()
+
+    def abrir_busca(self, _evento=None):
+        termo = simpledialog.askstring("Localizar ideia", "Pesquisar nas notas deste quadro:", parent=self)
+        if not termo:
+            return
+        termo = termo.casefold()
+        resultados = []
+        for caminho in self.listar_notas():
+            try:
+                conteudo = caminho.read_text(encoding="utf-8").casefold()
+            except OSError:
+                continue
+            if termo in caminho.stem.casefold() or termo in conteudo:
+                resultados.append(caminho)
+        if not resultados:
+            messagebox.showinfo("Pesquisa", "Nenhuma nota encontrada neste quadro.", parent=self)
+            return
+        if len(resultados) == 1:
+            self.abrir_nota(resultados[0])
+            self.tabview.set("📝 Editor")
+            return
+        escolha = simpledialog.askstring(
+            "Resultados", "Notas encontradas:\n" + "\n".join(f"{i+1}. {p.stem}" for i, p in enumerate(resultados)) +
+            "\n\nDigite o número da nota:", parent=self
+        )
+        try:
+            caminho = resultados[int(escolha)-1]
+            self.abrir_nota(caminho)
+            self.tabview.set("📝 Editor")
+        except (ValueError, TypeError, IndexError):
+            pass
+
+    @staticmethod
+    def nome_seguro(titulo: str) -> str:
+        nome = re.sub(r'[\\/:*?"<>|]+', "-", titulo).strip(" .")
+        nome = re.sub(r"\s+", " ", nome)
+        return nome[:80] or "Nova nota"
+
+    def caminho_para_titulo(self, titulo: str) -> Path:
+        base = self.pasta_notas / f"{self.nome_seguro(titulo)}.md"
+        if base == self.nota_atual:
+            return base
+
+        candidato = base
+        numero = 2
+        while candidato.exists():
+            candidato = self.pasta_notas / f"{base.stem} ({numero}).md"
+            numero += 1
+        return candidato
+
+    def nova_nota(self, forcar_criacao=False):
+        """Cria uma nova nota apenas se explicitamente solicitado, evitando loops automáticos."""
+        if not forcar_criacao and self.nota_atual is None:
+            return
+
+        self.salvar_nota()
+        self._carregando = True
+        self.nota_atual = None
+        self.titulo_nota.delete(0, "end")
+        self.titulo_nota.insert(0, "Nova ideia")
+        self.editor.delete("1.0", "end")
+        self._carregando = False
+        self.caminho_label.configure(text="Nova nota — ainda não salva")
+        self.status.configure(text="Nova nota")
+        self.atualizar_contagem()
+        self.atualizar_painel_midias()
+        self.atualizar_lista_notas()
+
+        self.editor.focus_set()
+
+    def abrir_nota(self, caminho: Path):
+        if caminho == self.nota_atual:
+            return
+
+        self.salvar_nota()
+        try:
+            conteudo = caminho.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as erro:
+            messagebox.showerror("Erro ao abrir nota", str(erro), parent=self)
+            return
+
+        titulo = caminho.stem
+        linhas = conteudo.splitlines()
+        if linhas and linhas[0].startswith("# "):
+            titulo = linhas[0][2:].strip() or titulo
+            conteudo = "\n".join(linhas[1:]).lstrip("\n")
+
+        self._carregando = True
+        self.nota_atual = caminho
+        self.titulo_nota.delete(0, "end")
+        self.titulo_nota.insert(0, titulo)
+        self.editor.delete("1.0", "end")
+        self.editor.insert("1.0", conteudo)
+        self._carregando = False
+
+        self.caminho_label.configure(text=caminho.name)
+        self.status.configure(text="Carregado")
+        self.atualizar_contagem()
+        self.atualizar_painel_midias()
+        self.atualizar_lista_notas()
+
+    def agendar_salvamento(self, _evento=None):
+        if self._carregando:
+            return
+
+        self.status.configure(text="Alterações pendentes...")
+        self.atualizar_contagem()
+
+        if self._salvamento_agendado is not None:
+            self.after_cancel(self._salvamento_agendado)
+
+        self._salvamento_agendado = self.after(900, self.salvar_nota)
+
+    def salvar_nota(self):
+        if self._salvamento_agendado is not None:
+            try:
+                self.after_cancel(self._salvamento_agendado)
+            except tk.TclError:
+                pass
+            self._salvamento_agendado = None
+
+        if self._carregando:
+            return
+
+        titulo = self.titulo_nota.get().strip()
+        texto = self.editor.get("1.0", "end-1c")
+
+        if not titulo:
+            self.status.configure(text="Informe um título para salvar")
+            return
+        if self.nota_atual is None and not texto.strip() and titulo.casefold() == "nova ideia":
+            return
+
+        destino = self.caminho_para_titulo(titulo)
+        conteudo = f"# {titulo}\n\n{texto}\n"
+
+        try:
+            destino.write_text(conteudo, encoding="utf-8")
+        except OSError as erro:
+            self.status.configure(text="Falha ao salvar")
+            messagebox.showerror(
+                "Erro ao salvar nota",
+                f"Não foi possível salvar o arquivo:\n{erro}",
+                parent=self,
+            )
+            return
+
+        # Se mudou de título e consequentemente de arquivo, limpa o arquivo antigo
+        if self.nota_atual and self.nota_atual != destino and self.nota_atual.exists():
+            try:
+                self.nota_atual.unlink()
+            except Exception:
+                pass
+
+        self.nota_atual = destino
+        self.caminho_label.configure(text=destino.name)
+        self.status.configure(text="Salvo")
+        self.atualizar_lista_notas()
+        if hasattr(self, "canvas"):
+            self.desenhar_canvas()
+
+    def excluir_nota(self):
+        if self.nota_atual is None and self.no_selecionado:
+            # Se a nota não está aberta no editor mas foi selecionada no canvas
+            caminho_candidato = self.pasta_notas / f"{self.no_selecionado}.md"
+            if caminho_candidato.exists():
+                self.nota_atual = caminho_candidato
+
+        if self.nota_atual is None:
+            messagebox.showinfo(
+                "Excluir nota", "Esta nota ainda não foi salva ou selecionada.", parent=self
+            )
+            return
+
+        confirmar = messagebox.askyesno(
+            "Excluir nota",
+            f"Deseja excluir a nota '{self.nota_atual.stem}'?",
+            parent=self,
+        )
+        if not confirmar:
+            return
+
+        try:
+            stem = self.nota_atual.stem
+            
+            # 1. Remove o arquivo físico da nota (.md)
+            if self.nota_atual.exists():
+                self.nota_atual.unlink()
+
+            # 2. Remove as conexões manuais associadas
+            self.conexoes_manuais = [
+                conexao for conexao in self.conexoes_manuais
+                if stem not in conexao
+            ]
+            self.salvar_conexoes()
+
+            # 3. Remove a posição do dicionário e atualiza o canvas_layout.json imediatamente
+            if stem in self.posicoes_notas:
+                del self.posicoes_notas[stem]
+                self.salvar_posicoes()
+
+            # 4. Limpa a seleção do canvas
+            if self.no_selecionado == stem:
+                self.no_selecionado = None
+
+        except OSError as erro:
+            messagebox.showerror("Erro ao excluir", str(erro), parent=self)
+            return
+
+        # Reseta o editor e atualiza a listagem e o canvas
+        self.nota_atual = None
+        notas_restantes = self.listar_notas()
+        if notas_restantes:
+            self.abrir_nota(notas_restantes[0])
+        else:
+            self.nova_nota(forcar_criacao=True)
+        
+        self.desenhar_canvas()
+    def tratar_tecla_delete(self, event):
+        foco = self.focus_get()
+        if not isinstance(foco, (tk.Entry, tk.Text, ctk.CTkEntry, ctk.CTkTextbox)):
+            if self.no_selecionado:
+                caminho = self.pasta_notas / f"{self.no_selecionado}.md"
+                if caminho.exists():
+                    self.nota_atual = caminho
+                    self.excluir_nota()
+
+    def tratar_tecla_enter(self, event):
+        """Item 3: Ao pressionar Enter com uma nota selecionada no Canvas, abre a nota imediatamente."""
+        foco = self.focus_get()
+        if not isinstance(foco, (tk.Entry, tk.Text, ctk.CTkEntry, ctk.CTkTextbox)):
+            if self.no_selecionado:
+                caminho = self.pasta_notas / f"{self.no_selecionado}.md"
+                if caminho.exists():
+                    self.abrir_nota(caminho)
+                    self.tabview.set("📝 Editor")
+
+    def atualizar_contagem(self):
+        texto = self.editor.get("1.0", "end-1c")
+        palavras = len(re.findall(r"\b[\wÀ-ÿ'-]+\b", texto))
+        self.contagem.configure(text=f"{palavras} palavras")
+
+    # ------------------------------------------------------------------
+    # Links entre notas: [[wikilinks]]
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def extrair_links(texto: str) -> list[str]:
+        return list(
+            dict.fromkeys(
+                link.strip()
+                for link in re.findall(r"\[\[([^\]]+)\]\]", texto)
+                if link.strip()
+            )
+        )
+
+    def mapa_de_conexoes(self):
+        notas = self.listar_notas()
+        por_nome = {p.stem.casefold(): p for p in notas}
+        conexoes = []
+
+        for caminho in notas:
+            try:
+                texto = caminho.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+
+            linhas = texto.splitlines()
+            corpo = (
+                "\n".join(linhas[1:])
+                if linhas and linhas[0].startswith("# ")
+                else texto
+            )
+
+            for nome_link in self.extrair_links(corpo):
+                destino = por_nome.get(nome_link.casefold())
+                if destino and destino != caminho:
+                    conexoes.append((caminho.stem, destino.stem))
+
+        return notas, conexoes
+
+    def voltar(self):
+        self.fechar()
+
+    def fechar(self):
+        self.salvar_nota()
+        self.salvar_posicoes()
+        self.salvar_conexoes()
+        self.salvar_colaboradores()
+        if self.master is not None:
+            try:
+                self.master.deiconify()
+            except tk.TclError:
+                pass
+        self.destroy()
+
+
+if __name__ == "__main__":
+    ctk.set_appearance_mode("Dark")
+    ctk.set_default_color_theme("blue")
+
+    app = ctk.CTk()
+    app.withdraw()
+
+    janela = Mapa_mental(app)
+    janela.mainloop()
