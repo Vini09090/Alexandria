@@ -1,5 +1,5 @@
 from pathlib import Path
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageEnhance, ImageTk
 from random import shuffle
 import customtkinter as ctk
 
@@ -19,16 +19,6 @@ class GerenciadorImagem:
                 f"Imagem não encontrada:\n{self.caminho}"
             )
 
-        self.original = Image.open(
-            self.caminho
-        ).convert("RGB")
-
-        if not self.caminho.exists():
-            raise FileNotFoundError(
-                f"Imagem não encontrada:\n{self.caminho}"
-            )
-
-        # Guarda SEMPRE a imagem original
         self.original = Image.open(
             self.caminho
         ).convert("RGB")
@@ -100,8 +90,15 @@ class GerenciadorImagem:
             ).enhance(saturacao)
 
         return imagem
-    def Criar_icone(caminho : str) ->None:
-        icon = ctk.CTkImage(light_image=Image.open(caminho) , size =(48 , 48))
+    
+    @staticmethod
+    def _icone_(caminho: str):
+        imagem = Image.open(caminho)
+        return ImageTk.PhotoImage(imagem)
+
+    @staticmethod
+    def Criar_icone(caminho: str):
+        icon = ctk.CTkImage(light_image=Image.open(caminho), size=(48, 48))
         return icon
     
     @staticmethod
