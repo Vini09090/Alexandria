@@ -1,56 +1,64 @@
 import customtkinter as ctk
-from Dados.iniciar import perfil
+from Dados.Model.Iniciar import perfil
 from PIL import Image
 from tkinter import messagebox
+from pathlib import Path
+from Janelas.tema import (
+    COR_FUNDO_PRINCIPAL,
+    COR_FUNDO_SECUNDARIO,
+    COR_CARTOES,
+    COR_DESTAQUE,
+    COR_HOVER,
+    COR_TEXTO_PRINCIPAL,
+    COR_TEXTO_SECUNDARIO,
+    COR_BORDAS
+)
 
 class Criar_conta(ctk.CTkToplevel):
 
     def __init__(self, master=None):
         super().__init__(master)
 
-
         self.geometry("1200x750")
         self.title("Nova Conta - Alexandria")
-        imagem = Image.open("/home/vinicius/Alexandria1.0/Janelas/Imagens/Fundo_mar.jpeg")
+        BASE_DIR = Path(__file__).resolve().parent
+        CAMINHO_IMAGEM = BASE_DIR / "Imagens" / "Mar_azul.png"
 
-        self.fundo = ctk.CTkImage(
-            light_image=imagem,
-            dark_image=imagem,
-            size=(1200, 750)
-        )
-
-        self.label_fundo = ctk.CTkLabel(
-            self,
-            image=self.fundo,
-            text=""
-        )
-
-        self.label_fundo.place(
-            x=0,
-            y=0,
-            relwidth=1,
-            relheight=1
-        )
+        if CAMINHO_IMAGEM.exists():
+            imagem = Image.open(CAMINHO_IMAGEM)
+            self.fundo = ctk.CTkImage(
+                light_image=imagem,
+                dark_image=imagem,
+                size=(1200, 750)
+            )
+            self.label_fundo = ctk.CTkLabel(
+                self,
+                image=self.fundo,
+                text=""
+            )
+            self.label_fundo.place(
+                x=0,
+                y=0,
+                relwidth=1,
+                relheight=1
+            )
 
         self.minsize(900, 600)
         self.resizable(True, True)
 
-        # Tema
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
 
-        # Cor de fundo
-        self.configure(fg_color="#0D0D0F")
-
+        self.configure(fg_color=COR_FUNDO_PRINCIPAL)
 
         self.painel = ctk.CTkFrame(
             self,
             width=430,
             height=560,
             corner_radius=25,
-            fg_color="#161619",
+            fg_color=COR_FUNDO_SECUNDARIO,
             border_width=1,
-            border_color="#2A2A2F"
+            border_color=COR_BORDAS
         )
 
         self.painel.place(
@@ -61,24 +69,22 @@ class Criar_conta(ctk.CTkToplevel):
 
         self.painel.pack_propagate(False)
 
-
         self.titulo = ctk.CTkLabel(
             self.painel,
             text="Nova conta",
             font=("Arial", 30, "bold"),
-            text_color="#FFFFFF"
+            text_color=COR_TEXTO_PRINCIPAL
         )
 
         self.titulo.pack(
             pady=(45, 5)
         )
 
-
         self.subtitulo = ctk.CTkLabel(
             self.painel,
             text="Crie sua conta para acessar o Alexandria",
             font=("Arial", 14),
-            text_color="#92929A"
+            text_color=COR_TEXTO_SECUNDARIO
         )
 
         self.subtitulo.pack(
@@ -89,7 +95,7 @@ class Criar_conta(ctk.CTkToplevel):
             self.painel,
             text="Nome de usuário",
             font=("Arial", 13, "bold"),
-            text_color="#DADAE0",
+            text_color=COR_TEXTO_PRINCIPAL,
             anchor="w"
         )
 
@@ -105,11 +111,12 @@ class Criar_conta(ctk.CTkToplevel):
             height=48,
             corner_radius=12,
             placeholder_text="Digite seu nome de usuário",
-            placeholder_text_color="#707078",
+            placeholder_text_color=COR_TEXTO_SECUNDARIO,
             font=("Arial", 14),
-            fg_color="#202024",
-            border_color="#34343A",
-            border_width=1
+            fg_color=COR_CARTOES,
+            border_color=COR_BORDAS,
+            border_width=1,
+            text_color=COR_TEXTO_PRINCIPAL
         )
 
         self.entrada_usuario.pack(
@@ -117,12 +124,11 @@ class Criar_conta(ctk.CTkToplevel):
             pady=(0, 20)
         )
 
-
         self.label_senha = ctk.CTkLabel(
             self.painel,
             text="Senha",
             font=("Arial", 13, "bold"),
-            text_color="#DADAE0",
+            text_color=COR_TEXTO_PRINCIPAL,
             anchor="w"
         )
 
@@ -138,14 +144,14 @@ class Criar_conta(ctk.CTkToplevel):
             height=48,
             corner_radius=12,
             placeholder_text="Digite sua senha",
-            placeholder_text_color="#707078",
+            placeholder_text_color=COR_TEXTO_SECUNDARIO,
             font=("Arial", 14),
-            fg_color="#202024",
-            border_color="#34343A",
+            fg_color=COR_CARTOES,
+            border_color=COR_BORDAS,
             border_width=1,
-            show="*"
+            show="*",
+            text_color=COR_TEXTO_PRINCIPAL
         )
-        
 
         self.senha.pack(
             padx=55,
@@ -160,10 +166,10 @@ class Criar_conta(ctk.CTkToplevel):
             variable=self.mostrar_senha,
             command=self.alternar_senha,
             font=("Arial", 12),
-            text_color="#A0A0A8",
-            fg_color="#2E6BE6",
-            hover_color="#1F5AC7",
-            border_color="#55555E"
+            text_color=COR_TEXTO_SECUNDARIO,
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            border_color=COR_BORDAS
         )
 
         self.checkbox.pack(
@@ -171,8 +177,6 @@ class Criar_conta(ctk.CTkToplevel):
             padx=55,
             pady=(0, 25)
         )
-
-
 
         self.button = ctk.CTkButton(
             self.painel,
@@ -182,8 +186,9 @@ class Criar_conta(ctk.CTkToplevel):
             height=50,
             corner_radius=12,
             border_width=0,
-            fg_color="#2E6BE6",
-            hover_color="#1F5AC7",
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
             font=("Arial", 16, "bold")
         )
 
@@ -196,7 +201,7 @@ class Criar_conta(ctk.CTkToplevel):
             self.painel,
             text="Seus dados serão armazenados com segurança.",
             font=("Arial", 11),
-            text_color="#66666F"
+            text_color=COR_TEXTO_SECUNDARIO
         )
 
         self.info.pack(
@@ -204,23 +209,24 @@ class Criar_conta(ctk.CTkToplevel):
         )
 
     def alternar_senha(self):
-
         if self.mostrar_senha.get():
             self.senha.configure(show="")
         else:
             self.senha.configure(show="*")
 
-
-
     def adicionar_perfil(self):
-
         pessoa = self.entrada_usuario.get()
         password = self.senha.get()
-        pessoa = perfil(nome = pessoa , senha= password)
-        pessoa.criar_conta()
-        return messagebox.showinfo("Alexandria" ,"Sua conta foi criada com sucesso!!!")
-        
 
+        pessoa = perfil(nome=pessoa, senha=password)
+        pessoa.criar_conta()
+
+        self.destroy()
+
+        messagebox.showinfo(
+            "Alexandria",
+            "Sua conta foi criada com sucesso!!!"
+        )
 
 
 if __name__ == "__main__":
