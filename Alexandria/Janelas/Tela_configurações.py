@@ -1,8 +1,25 @@
+from pathlib import Path
+from PIL import Image
 import customtkinter as ctk
-from Janelas.tema import definir_tema, alternar_tema, obter_tema
-from Renderizador import GerenciadorImagem
+from Janelas.tema import (
+    definir_tema,
+    alternar_tema,
+    obter_tema,
+    COR_FUNDO_PRINCIPAL,
+    COR_FUNDO_SECUNDARIO,
+    COR_CARTOES,
+    COR_DESTAQUE,
+    COR_HOVER,
+    COR_TEXTO_PRINCIPAL,
+    COR_TEXTO_SECUNDARIO,
+    COR_BORDAS,
+    COR_SELECAO
+)
+from icons.Renderizador import GerenciadorImagem
 from Dados.Configurações import Configuracoes
 
+
+PASTA_ICONS = Path(__file__).resolve().parent.parent / "icons"
 
 ctk.set_default_color_theme("blue")
 
@@ -13,15 +30,18 @@ class TelaConfiguracoes(ctk.CTkToplevel):
 
         self.configuracoes = Configuracoes()
 
-        tema_salvo = self.configuracoes.obter_tema()
+        tema_salvo = obter_tema()
         definir_tema(tema_salvo)
 
         self.title("Alexandria - Configurações")
-        self.geometry("950x650")
-        self.minsize(800, 550)
+        self.geometry("1920x1080")
+        self.minsize(1000, 800)
+        self.configure(fg_color=COR_FUNDO_PRINCIPAL)
 
         self.sidebar_aberta = True
         self.sidebar_largura = 190
+        self.sidebar_largura_fechada = 65
+        self.animando_sidebar = False
 
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
@@ -30,18 +50,19 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             self,
             width=self.sidebar_largura,
             corner_radius=0,
-            fg_color=("#F4F4F4", "#090909")
+            fg_color=COR_FUNDO_PRINCIPAL
         )
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
+        self.sidebar.pack_propagate(False)
 
         self.conteudo = ctk.CTkFrame(
             self,
             corner_radius=0,
-            fg_color=("#FFFFFF", "#111111")
+            fg_color=COR_FUNDO_PRINCIPAL
         )
         self.conteudo.grid(row=0, column=1, sticky="nsew")
-        self.conteudo.grid_rowconfigure(1, weight=1)
+        self.conteudo.grid_rowconfigure(0, weight=1)
         self.conteudo.grid_columnconfigure(0, weight=1)
 
         self.criar_sidebar()
@@ -55,26 +76,15 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             width=45,
             height=40,
             fg_color="transparent",
-            hover_color=("#DDDDDD", "#292929"),
+            hover_color=COR_CARTOES,
             font=ctk.CTkFont(size=24),
+            text_color=COR_TEXTO_PRINCIPAL,
             command=self.alternar_sidebar
         )
         self.botao_menu.pack(
             anchor="w",
             padx=12,
             pady=(15, 20)
-        )
-
-        self.titulo_sidebar = ctk.CTkLabel(
-            self.sidebar,
-            text="CONFIGURAÇÕES",
-            font=ctk.CTkFont(size=14, weight="bold"),
-            text_color=("#333333", "#55EB19")
-        )
-        self.titulo_sidebar.pack(
-            anchor="w",
-            padx=18,
-            pady=(0, 15)
         )
 
         self.botao_aparencia = self.criar_item(
@@ -97,16 +107,16 @@ class TelaConfiguracoes(ctk.CTkToplevel):
 
         self.botao_voltar = ctk.CTkButton(
             self.sidebar,
-            text="←  Voltar",
+            text="",
             anchor="w",
-            height=38,
+            height=35,
             fg_color="transparent",
-            hover_color=("#DDDDDD", "#292929"),
-            text_color=("#222222", "#FFFFFF"),
-            font=ctk.CTkFont(size=14),
-            command=self.destroy,
+            hover_color=COR_CARTOES,
+            text_color=COR_TEXTO_PRINCIPAL,
+            font=ctk.CTkFont(size=12),
+            command=self.voltar,
             image=GerenciadorImagem.Criar_icone(
-                "/home/vinicius/Alexandria1.0/icons/voltar.png"
+                PASTA_ICONS / "voltar.png"
             )
         )
         self.botao_voltar.pack(
@@ -124,8 +134,8 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             height=44,
             corner_radius=7,
             fg_color="transparent",
-            hover_color=("#DDDDDD", "#292929"),
-            text_color=("#222222", "#FFFFFF"),
+            hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
             font=ctk.CTkFont(size=14),
             command=comando
         )
@@ -136,43 +146,24 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         )
         return botao
 
+    def voltar(self):
+        self.master.deiconify()
+        self.destroy()
+
     def criar_conteudo(self):
-        self.barra_topo = ctk.CTkFrame(
-            self.conteudo,
-            height=70,
-            corner_radius=0,
-            fg_color=("#F5F5F5", "#161616")
-        )
-        self.barra_topo.grid(
-            row=0,
-            column=0,
-            sticky="ew"
-        )
-        self.barra_topo.grid_propagate(False)
-
-        self.titulo = ctk.CTkLabel(
-            self.barra_topo,
-            text="Configurações",
-            font=ctk.CTkFont(size=22, weight="bold"),
-            text_color=("#222222", "#55EB19")
-        )
-        self.titulo.pack(
-            side="left",
-            padx=25
-        )
-
         self.area = ctk.CTkFrame(
             self.conteudo,
             fg_color="transparent"
         )
         self.area.grid(
-            row=1,
+            row=0,
             column=0,
             sticky="nsew",
             padx=35,
-            pady=30
+            pady=28
         )
         self.area.grid_columnconfigure(0, weight=1)
+        self.area.grid_rowconfigure(2, weight=1)
 
     def limpar_area(self):
         for widget in self.area.winfo_children():
@@ -186,7 +177,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             self.area,
             text="Aparência",
             font=ctk.CTkFont(size=28, weight="bold"),
-            text_color=("#222222", "#55EB19")
+            text_color=COR_TEXTO_PRINCIPAL
         ).grid(
             row=0,
             column=0,
@@ -198,7 +189,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             self.area,
             text="Personalize a aparência do Alexandria.",
             font=ctk.CTkFont(size=14),
-            text_color=("#555555", "#55EB19")
+            text_color=COR_TEXTO_SECUNDARIO
         ).grid(
             row=1,
             column=0,
@@ -209,7 +200,9 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         cartao = ctk.CTkFrame(
             self.area,
             corner_radius=12,
-            fg_color=("#F0F0F0", "#191919")
+            fg_color=COR_CARTOES,
+            border_width=1,
+            border_color=COR_BORDAS
         )
         cartao.grid(
             row=2,
@@ -223,7 +216,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             cartao,
             text="Tema",
             font=ctk.CTkFont(size=16, weight="bold"),
-            text_color=("#222222", "#5EC336")
+            text_color=COR_TEXTO_PRINCIPAL
         ).grid(
             row=0,
             column=0,
@@ -235,7 +228,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         self.label_tema = ctk.CTkLabel(
             cartao,
             text=self.texto_tema(),
-            text_color=("#555555", "#5EC336")
+            text_color=COR_TEXTO_SECUNDARIO
         )
         self.label_tema.grid(
             row=1,
@@ -251,6 +244,9 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             width=150,
             height=38,
             corner_radius=8,
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
             command=self.mudar_tema
         )
         self.botao_tema.grid(
@@ -268,7 +264,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             self.area,
             text="Categorias",
             font=ctk.CTkFont(size=28, weight="bold"),
-            text_color=("#222222", "#55EB19")
+            text_color=COR_TEXTO_PRINCIPAL
         ).grid(
             row=0,
             column=0,
@@ -280,7 +276,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             self.area,
             text="Organize as categorias utilizadas pelo Alexandria.",
             font=ctk.CTkFont(size=14),
-            text_color=("#555555", "#55EB19")
+            text_color=COR_TEXTO_SECUNDARIO
         ).grid(
             row=1,
             column=0,
@@ -291,7 +287,9 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         cartao = ctk.CTkFrame(
             self.area,
             corner_radius=12,
-            fg_color=("#F0F0F0", "#191919")
+            fg_color=COR_CARTOES,
+            border_width=1,
+            border_color=COR_BORDAS
         )
         cartao.grid(
             row=2,
@@ -308,7 +306,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             cartao,
             text="Categorias disponíveis",
             font=ctk.CTkFont(size=16, weight="bold"),
-            text_color=("#222222", "#5EC336")
+            text_color=COR_TEXTO_PRINCIPAL
         ).grid(
             row=0,
             column=0,
@@ -345,7 +343,12 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         self.entrada_categoria = ctk.CTkEntry(
             barra,
             height=38,
-            placeholder_text="Nova categoria"
+            placeholder_text="Nova categoria",
+            placeholder_text_color=COR_TEXTO_SECUNDARIO,
+            fg_color=COR_FUNDO_SECUNDARIO,
+            border_color=COR_BORDAS,
+            border_width=1,
+            text_color=COR_TEXTO_PRINCIPAL
         )
         self.entrada_categoria.grid(
             row=0,
@@ -359,6 +362,9 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             text="Adicionar",
             width=110,
             height=38,
+            fg_color=COR_DESTAQUE,
+            hover_color=COR_HOVER,
+            text_color=COR_TEXTO_PRINCIPAL,
             command=self.adicionar_categoria
         ).grid(
             row=0,
@@ -377,7 +383,9 @@ class TelaConfiguracoes(ctk.CTkToplevel):
             linha = ctk.CTkFrame(
                 self.lista_categorias,
                 corner_radius=8,
-                fg_color=("#E7E7E7", "#242424")
+                fg_color=COR_FUNDO_SECUNDARIO,
+                border_width=1,
+                border_color=COR_BORDAS
             )
             linha.pack(
                 fill="x",
@@ -388,7 +396,8 @@ class TelaConfiguracoes(ctk.CTkToplevel):
                 linha,
                 text=categoria,
                 anchor="w",
-                font=ctk.CTkFont(size=14)
+                font=ctk.CTkFont(size=14),
+                text_color=COR_TEXTO_PRINCIPAL
             ).pack(
                 side="left",
                 fill="x",
@@ -402,6 +411,9 @@ class TelaConfiguracoes(ctk.CTkToplevel):
                 text="Remover",
                 width=85,
                 height=30,
+                fg_color="#D93838",
+                hover_color="#FF4D4D",
+                text_color=COR_TEXTO_PRINCIPAL,
                 command=lambda nome=categoria: self.remover_categoria(nome)
             ).pack(
                 side="right",
@@ -428,87 +440,64 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         self.limpar_area()
         self.selecionar_item(self.botao_informacoes)
 
-        ctk.CTkLabel(
+        self.area.grid_columnconfigure(0, weight=1)
+        self.area.grid_rowconfigure(0, weight=1)
+
+        caminho_imagem = PASTA_ICONS / "Painel.png"
+
+        if not caminho_imagem.exists():
+            ctk.CTkLabel(
+                self.area,
+                text=(
+                    "Imagem de informações não encontrada.\n"
+                    f"Coloque o arquivo em: {caminho_imagem}"
+                ),
+                font=ctk.CTkFont(size=13),
+                text_color=COR_TEXTO_SECUNDARIO,
+                justify="center",
+                wraplength=600
+            ).grid(
+                row=0,
+                column=0,
+                sticky="nsew",
+                padx=15,
+                pady=15
+            )
+            return
+
+        imagem_original = Image.open(caminho_imagem).convert("RGBA")
+
+        self.area.update_idletasks()
+        largura_disponivel = max(1, self.area.winfo_width() - 20)
+        altura_disponivel = max(1, self.area.winfo_height() - 20)
+
+        proporcao = min(
+            largura_disponivel / imagem_original.width,
+            altura_disponivel / imagem_original.height
+        )
+
+        tamanho = (
+            max(1, int(imagem_original.width * proporcao)),
+            max(1, int(imagem_original.height * proporcao))
+        )
+
+        self.imagem_informacoes = ctk.CTkImage(
+            light_image=imagem_original,
+            dark_image=imagem_original,
+            size=(800, 500)
+        )
+
+        self.label_informacoes = ctk.CTkLabel(
             self.area,
-            text="Informações",
-            font=ctk.CTkFont(size=28, weight="bold"),
-            text_color=("#222222", "#FFFFFF")
-        ).grid(
+            text="",
+            image=self.imagem_informacoes
+        )
+        self.label_informacoes.grid(
             row=0,
             column=0,
-            sticky="w",
-            pady=(5, 8)
-        )
-
-        ctk.CTkLabel(
-            self.area,
-            text="Sobre o Alexandria",
-            font=ctk.CTkFont(size=15, weight="bold"),
-            text_color=("#222222", "#FFFFFF")
-        ).grid(
-            row=1,
-            column=0,
-            sticky="w",
-            pady=(15, 4)
-        )
-
-        ctk.CTkLabel(
-            self.area,
-            text="Sistema Neural de Biblioteca",
-            font=ctk.CTkFont(size=14),
-            text_color=("#666666", "#AAAAAA")
-        ).grid(
-            row=2,
-            column=0,
-            sticky="w"
-        )
-
-        ctk.CTkLabel(
-            self.area,
-            text="Projeto desenvolvido para organização,\npesquisa e gerenciamento de livros.",
-            justify="left",
-            font=ctk.CTkFont(size=14),
-            text_color=("#666666", "#888888")
-        ).grid(
-            row=3,
-            column=0,
-            sticky="w",
-            pady=(20, 0)
-        )
-
-        ctk.CTkLabel(
-            self.area,
-            text="Contato",
-            font=ctk.CTkFont(size=19, weight="bold"),
-            text_color=("#222222", "#FFFFFF")
-        ).grid(
-            row=4,
-            column=0,
-            sticky="w",
-            pady=(30, 4)
-        )
-
-        ctk.CTkLabel(
-            self.area,
-            text="Palmeiravinicius04@gmail.com",
-            font=ctk.CTkFont(size=17),
-            text_color=("#666666", "#AAAAAA")
-        ).grid(
-            row=5,
-            column=0,
-            sticky="w"
-        )
-
-        ctk.CTkLabel(
-            self.area,
-            text="GitHub: github.com/Brownser_arquivos",
-            font=ctk.CTkFont(size=17),
-            text_color=("#666666", "#AAAAAA")
-        ).grid(
-            row=6,
-            column=0,
-            sticky="w",
-            pady=(4, 0)
+            sticky="nsew",
+            padx=5,
+            pady=5
         )
 
     def selecionar_item(self, selecionado):
@@ -519,7 +508,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         ):
             botao.configure(
                 fg_color=(
-                    ("#D9D9D9", "#303030")
+                    COR_SELECAO
                     if botao == selecionado
                     else "transparent"
                 )
@@ -543,7 +532,7 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         alternar_tema()
 
         tema_atual = obter_tema()
-        self.configuracoes.definir_tema(tema_atual)
+        definir_tema(tema_atual)
 
         self.label_tema.configure(
             text=self.texto_tema()
@@ -554,43 +543,72 @@ class TelaConfiguracoes(ctk.CTkToplevel):
         )
 
     def alternar_sidebar(self):
+        if self.animando_sidebar:
+            return
+
+        self.animando_sidebar = True
+
         if self.sidebar_aberta:
-            self.sidebar.configure(width=65)
-            self.titulo_sidebar.pack_forget()
-
-            self.botao_aparencia.configure(text="◐")
-            self.botao_categorias.configure(text="▤")
-            self.botao_informacoes.configure(text="ⓘ")
-            self.botao_voltar.configure(text="←")
-
+            largura_alvo = self.sidebar_largura_fechada
             self.sidebar_aberta = False
 
-        else:
-            self.sidebar.configure(
-                width=self.sidebar_largura
+            self.botao_aparencia.configure(
+                text="◐",
+                anchor="center"
             )
+            self.botao_categorias.configure(
+                text="▤",
+                anchor="center"
+            )
+            self.botao_informacoes.configure(
+                text="ⓘ",
+                anchor="center"
+            )
+            self.botao_voltar.configure(anchor="center")
 
-            self.titulo_sidebar.pack(
-                anchor="w",
-                padx=18,
-                pady=(0, 15),
-                before=self.botao_aparencia
-            )
+        else:
+            largura_alvo = self.sidebar_largura
+            self.sidebar_aberta = True
 
             self.botao_aparencia.configure(
-                text="◐   Aparência"
+                text="◐   Aparência",
+                anchor="w"
             )
-
             self.botao_categorias.configure(
-                text="▤   Categorias"
+                text="▤   Categorias",
+                anchor="w"
             )
-
             self.botao_informacoes.configure(
-                text="ⓘ   Informações"
+                text="ⓘ   Informações",
+                anchor="w"
             )
+            self.botao_voltar.configure(anchor="w")
 
-            self.botao_voltar.configure(
-                text="←  Voltar"
+        self.animar_sidebar(
+            self.sidebar.winfo_width(),
+            largura_alvo
+        )
+
+    def animar_sidebar(self, largura_atual, largura_alvo):
+        passo = 15
+        diferenca = largura_alvo - largura_atual
+
+        if abs(diferenca) <= passo:
+            nova_largura = largura_alvo
+        else:
+            direcao = 1 if diferenca > 0 else -1
+            nova_largura = largura_atual + (direcao * passo)
+
+        self.sidebar.configure(width=nova_largura)
+
+        if nova_largura == largura_alvo:
+            self.animando_sidebar = False
+            return
+
+        self.after(
+            10,
+            lambda: self.animar_sidebar(
+                nova_largura,
+                largura_alvo
             )
-
-            self.sidebar_aberta = True
+        )
